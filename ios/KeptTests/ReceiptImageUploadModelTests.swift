@@ -92,7 +92,7 @@ final class ReceiptImageUploadModelTests: XCTestCase {
         api.uploadTargetHandler = { _ in self.target("k") }
         api.uploadImageHandler = { _, _, _ in }
         api.addReceiptImageHandler = { _, _, _ in self.image(page: 1) }
-        let logger = EventLogger(api: api)
+        let logger = EventLogger(api: api, recordingAllowed: true)
         let model = ReceiptImageUploadModel(api: api, eventLogger: logger, receiptId: receiptId)
 
         await model.addPages([Data([0x01])])

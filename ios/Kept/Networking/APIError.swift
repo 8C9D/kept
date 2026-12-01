@@ -90,7 +90,9 @@ extension APIError: LocalizedError {
         case .unexpectedResponse(let status):
             return "The server answered unexpectedly (HTTP \(status))."
         case .undecodableResponse:
-            return "The server's answer could not be read. This is a bug."
+            // Contract drift between this app and the server, which the
+            // person cannot fix; what they can do is try again or update.
+            return "The server's answer could not be read. Try again, and if it keeps happening, update Kept."
         }
     }
 }

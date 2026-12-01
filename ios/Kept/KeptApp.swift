@@ -18,6 +18,7 @@ final class AppEnvironment: ObservableObject {
     let outbox: OutboxController
     let receiptOptions: ReceiptOptionsStore
     let eventLogger: EventLogger
+    let privacy: PrivacyChoicesStore
 
     init() {
         let serverConfig = ServerConfig(defaults: .standard)
@@ -43,6 +44,10 @@ final class AppEnvironment: ObservableObject {
             connectivity: NetworkPathConnectivityMonitor(),
             backgroundContinuation: AppBackgroundContinuation()
         )
+        // The two privacy choices (2026-12-01). It opens and closes the
+        // logger above, which records nothing until the server confirms a
+        // yes; the capture screen reads its other gate.
+        let privacy = PrivacyChoicesStore(api: api, eventLogger: eventLogger)
         let session = SessionController(
             api: api,
             tokenStore: tokenStore,
@@ -79,11 +84,14 @@ final class AppEnvironment: ObservableObject {
         session.onSignedIn = { [weak outbox] in
             outbox?.externalTrigger()
         }
-        session.onSignedOut = { [weak outbox, weak receiptOptions] in
+        session.onSignedOut = { [weak outbox, weak receiptOptions, weak privacy] in
             outbox?.sessionDidEnd()
             // One person's categories and payment methods must not become
             // another's suggestions on a shared phone (constraint 4).
             receiptOptions?.clear()
+            // Nor one person's yes another's: both gates close, and the
+            // next account's choices are read fresh.
+            privacy?.clear()
         }
         // Fires before the sign-out above: the queue's own copies of the
         // deleted account's receipts go with the account.
@@ -98,6 +106,7 @@ final class AppEnvironment: ObservableObject {
         self.outbox = outbox
         self.receiptOptions = receiptOptions
         self.eventLogger = eventLogger
+        self.privacy = privacy
 
         Task { await outbox.start() }
     }
@@ -110,7 +119,12 @@ struct KeptApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(api: environment.api, options: environment.receiptOptions, eventLogger: environment.eventLogger)
+            RootView(
+                api: environment.api,
+                options: environment.receiptOptions,
+                privacy: environment.privacy,
+                eventLogger: environment.eventLogger
+            )
                 .environmentObject(environment.session)
                 .environmentObject(environment.serverConfig)
                 .environmentObject(environment.outbox)
@@ -123,6 +137,11 @@ struct KeptApp: App {
                         // below needs to have anything to do.
                         environment.session.retrySavedSessionIfUnread()
                         environment.outbox.externalTrigger()
+                        // A choice changed on the web reaches this phone
+                        // here, and a load that failed offline is retried.
+                        if environment.session.state == .signedIn {
+                            Task { await environment.privacy.refresh() }
+                        }
                     } else if phase == .background {
                         // The telemetry queue's other flush trigger
                         // (2026-08-28), alongside its own size threshold

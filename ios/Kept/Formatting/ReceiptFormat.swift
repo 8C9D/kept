@@ -45,20 +45,14 @@ enum ReceiptFormat {
         isoDateParser.string(from: date)
     }
 
-    /// The capture day in the person's own calendar - the date they would
-    /// write on the receipt, not UTC's opinion of it. Assembled from
-    /// explicit components: a format style's output order belongs to the
-    /// locale, and this string is API syntax, not display text. (Moved
-    /// from CaptureFlowModel in wave 5; the outbox builds the create
-    /// request now.)
-    static func calendarDate(of date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
-        guard let year = parts.year, let month = parts.month, let day = parts.day else {
-            // dateComponents with these units always yields them; treat the
-            // impossible as impossible rather than inventing a date.
-            preconditionFailure("Calendar returned no year/month/day for \(date)")
-        }
-        return String(format: "%04d-%02d-%02d", year, month, day)
+    /// The capture day in the person's own time zone - the date they would
+    /// write on the receipt, not UTC's opinion of it - and always a
+    /// Gregorian one, whatever calendar the phone is set to
+    /// (`LocalGregorianCalendar`, 2026-12-01: a Japanese-calendar phone
+    /// used to send "0008-12-01"). (Moved from CaptureFlowModel in wave 5;
+    /// the outbox builds the create request now.)
+    static func calendarDate(of date: Date, deviceCalendar: Calendar = .current) -> String {
+        LocalGregorianCalendar.isoDay(of: date, deviceCalendar: deviceCalendar)
     }
 
     /// The capture instant as the API's ISO 8601 timestamp.

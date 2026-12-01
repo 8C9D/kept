@@ -239,6 +239,63 @@ final class ScreenRenderingTests: XCTestCase {
         XCTAssertTrue(Self.hasVisibleContent(image))
     }
 
+    // MARK: - 2026-12-01: privacy choices, the camera, the sign-in link
+
+    /// The one-time choices screen, with nothing chosen: both questions,
+    /// four unchosen answers, and Continue.
+    func testThePrivacyChoicesScreenLaysOutBothQuestions() async throws {
+        let api = StubKeptAPI()
+        api.fetchProfileHandler = { Fixtures.profile(privacy: PrivacyChoices(aiParse: nil, usageData: nil)) }
+        let store = PrivacyChoicesStore(api: api, eventLogger: EventLogger(api: api))
+        await store.refresh()
+        XCTAssertTrue(store.needsChoices)
+
+        let image = try await render(
+            PrivacyChoicesView(store: store, onFinished: {})
+                .frame(width: Self.phoneSize.width, height: Self.phoneSize.height),
+            named: "privacy-choices"
+        )
+        XCTAssertTrue(Self.hasVisibleContent(image))
+    }
+
+    /// The Privacy screen in the More menu, showing confirmed answers.
+    func testThePrivacySettingsScreenShowsTheConfirmedChoices() async throws {
+        let api = StubKeptAPI()
+        api.fetchProfileHandler = { Fixtures.profile(privacy: PrivacyChoices(aiParse: true, usageData: false)) }
+        let store = PrivacyChoicesStore(api: api, eventLogger: EventLogger(api: api))
+        await store.refresh()
+
+        let image = try await render(
+            NavigationStack {
+                PrivacySettingsView(store: store)
+            }
+            .frame(width: Self.phoneSize.width, height: Self.phoneSize.height),
+            named: "privacy-settings"
+        )
+        XCTAssertTrue(Self.hasVisibleContent(image))
+    }
+
+    func testTheCameraBlockedScreenOffersSettings() async throws {
+        let message = try XCTUnwrap(CameraPermission.denied.blockedMessage)
+        let image = try await render(
+            CameraBlockedView(message: message, onCancel: {})
+                .frame(width: Self.phoneSize.width, height: Self.phoneSize.height),
+            named: "camera-blocked"
+        )
+        XCTAssertTrue(Self.hasVisibleContent(image))
+    }
+
+    func testTheSignInScreenLaysOutWithItsPrivacyLink() async throws {
+        let api = StubKeptAPI()
+        let image = try await render(
+            SignInView()
+                .environmentObject(Self.session(api: api))
+                .frame(width: Self.phoneSize.width, height: Self.phoneSize.height),
+            named: "sign-in"
+        )
+        XCTAssertTrue(Self.hasVisibleContent(image))
+    }
+
     func testThePastValuesPickerSheetLaysOutItsSearchableList() async throws {
         let vendors = (1...40).map { "Vendor \($0)" }
         let image = try await render(

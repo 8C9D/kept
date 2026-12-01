@@ -50,6 +50,12 @@ struct SignInView: View {
                 }
             }
 
+            // Before an account exists, too (Guideline 5.1.1(i), release
+            // checklist 1.1). In every build: this is the shipped one.
+            Link("Privacy policy", destination: KeptLinks.privacyPolicy)
+                .font(.footnote)
+                .accessibilityIdentifier("signIn.privacyPolicy")
+
             // Development only. A shipped build reaches exactly one
             // address (see ServerEnvironment); a control that redirects an
             // installed app - and the bearer token it sends - has no place

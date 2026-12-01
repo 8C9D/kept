@@ -26,6 +26,14 @@ import Foundation
 ///    rule is structural, not a convention someone has to remember to
 ///    keep, pinned by EventRequestsTests' encoded-body test.
 ///
+/// 4. **Nothing without the person's yes** (2026-12-01, App Review
+///    Guideline 5.1.1(ii)). `isRecordingAllowed` is false until the server
+///    has confirmed this person's usage-data choice is `true`
+///    (`PrivacyChoicesStore` sets it), and while it is false `log()`
+///    queues nothing and `flush()` sends nothing. Turning it off drops
+///    whatever was queued, unsent. "Not asked yet", "could not load the
+///    choice" and "declined" are all the same closed gate.
+///
 /// **The queue trade, stated rather than left implicit:** this is an
 /// in-memory queue with a bounded cap (EventQueue), not the durable
 /// outbox (`ios/Kept/Outbox/`) a captured receipt gets. Events queued
@@ -50,6 +58,11 @@ final class EventLogger {
     private let connectivity: (any ConnectivityMonitor)?
     private let backgroundContinuation: (any BackgroundContinuation)?
 
+    /// Whether this person has said yes to usage data, as the server last
+    /// confirmed it (rule 4). Closed by default: the app starts knowing
+    /// nothing about the choice.
+    private(set) var isRecordingAllowed: Bool
+
     init(
         api: any KeptAPI,
         appVersion: String? = AppVersion.current,
@@ -57,6 +70,7 @@ final class EventLogger {
         flushThreshold: Int = 20,
         connectivity: (any ConnectivityMonitor)? = nil,
         backgroundContinuation: (any BackgroundContinuation)? = nil,
+        recordingAllowed: Bool = false,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.api = api
@@ -65,6 +79,7 @@ final class EventLogger {
         self.flushThreshold = flushThreshold
         self.connectivity = connectivity
         self.backgroundContinuation = backgroundContinuation
+        self.isRecordingAllowed = recordingAllowed
         self.now = now
 
         // The third flush trigger the brief asks for, alongside the size
@@ -77,7 +92,18 @@ final class EventLogger {
         }
     }
 
-    /// Queues one event and returns immediately. `field`/`receiptId`/
+    /// Opens or closes the gate (rule 4). Closing it drops the queue: an
+    /// event recorded under a yes that has since become a no, or under
+    /// another person's yes on a shared phone, is not sent.
+    func setRecordingAllowed(_ allowed: Bool) {
+        isRecordingAllowed = allowed
+        if !allowed {
+            queue.removeAll()
+        }
+    }
+
+    /// Queues one event and returns immediately - or, with recording not
+    /// allowed (rule 4), does nothing at all. `field`/`receiptId`/
     /// `durationMs`/`count` are the same optional shape the wire body
     /// carries (PostEventsRequest) - absent unless the specific action
     /// calls for it, per EVENT_FIELDS' shared-across-actions note
@@ -96,6 +122,7 @@ final class EventLogger {
         count: Int? = nil,
         occurredAt: Date? = nil
     ) {
+        guard isRecordingAllowed else { return }
         let event = PendingEvent(
             action: action,
             occurredAt: occurredAt ?? now(),
@@ -122,7 +149,9 @@ final class EventLogger {
     /// runs, so two overlapping flushes divide the queue rather than
     /// double-sending any of it.
     func flush() async {
-        while true {
+        // Re-read every pass: the choice can be withdrawn while a batch is
+        // in flight, and nothing queued behind it may go after that.
+        while isRecordingAllowed {
             let batch = queue.dequeueBatch()
             if batch.isEmpty { return }
             do {
@@ -136,7 +165,11 @@ final class EventLogger {
                 // not a loop (rule 1: never retry aggressively) - the next
                 // *trigger* (threshold, backgrounding, connectivity
                 // return) is what tries again.
-                queue.requeueFront(batch)
+                // Unless the choice was withdrawn while this batch was
+                // out: then it is dropped with the rest (rule 4).
+                if isRecordingAllowed {
+                    queue.requeueFront(batch)
+                }
                 return
             } catch {
                 // Every other failure - a strict 400 (rule 2), a rejected

@@ -14,6 +14,17 @@ struct CaptureFlowView: View {
     private enum Stage {
         case scanning
         case handlingPages
+        /// The camera is off for Kept (2026-12-01): the scanner is never
+        /// presented, and this says why.
+        case cameraBlocked(String)
+        /// The scanner itself failed before any page existed (2026-12-01).
+        case scannerFailed(String)
+
+        /// The scanner if the camera can be used, or the reason it cannot.
+        /// Read every time the scanner would go up, Scan again included.
+        static func scanningIfCameraAllowed() -> Stage {
+            CameraPermission.currentBlockedMessage.map(Stage.cameraBlocked) ?? .scanning
+        }
     }
 
     @StateObject private var captureModel: CaptureFlowModel
@@ -22,7 +33,7 @@ struct CaptureFlowView: View {
     /// path by design).
     @ObservedObject private var options: ReceiptOptionsStore
     private let eventLogger: EventLogger
-    @State private var stage: Stage = .scanning
+    @State private var stage: Stage = .scanningIfCameraAllowed()
 
     /// Called on the way out; true when anything might have changed and
     /// Home should refresh its list.
@@ -32,6 +43,7 @@ struct CaptureFlowView: View {
         api: any KeptAPI,
         outbox: OutboxController,
         options: ReceiptOptionsStore,
+        privacy: PrivacyChoicesStore,
         eventLogger: EventLogger,
         onFinished: @escaping (_ didChangeAnything: Bool) -> Void
     ) {
@@ -49,7 +61,10 @@ struct CaptureFlowView: View {
             remoteParse: { ocrRawText, capturedAt in
                 let result = try await api.parseReceiptText(ocrRawText: ocrRawText, capturedAt: capturedAt)
                 return result.suggestions.asReceiptSuggestions
-            }
+            },
+            // Only on the person's confirmed yes (2026-12-01): this is the
+            // call that sends receipt text on to Anthropic.
+            allowsRemoteParse: { [weak privacy] in privacy?.aiParseAllowed ?? false }
         ))
         self.options = options
         self.eventLogger = eventLogger
@@ -64,15 +79,18 @@ struct CaptureFlowView: View {
                 case .cancelled:
                     eventLogger.log(.captureCancelled)
                     onFinished(false)
-                case .failed:
-                    // The scanner failing before any page exists leaves
-                    // nothing to save or retry; leaving quietly and letting
-                    // the person re-tap Capture beats a dead-end alert.
+                case .failed(let error):
+                    // Shown, not swallowed (2026-12-01, checklist 1.5):
+                    // leaving quietly made Capture look broken, with no
+                    // hint why. A camera turned off since the check above
+                    // gets the Settings screen; anything else is the
+                    // scanner's own words and Scan again.
                     // Not `.captureCancelled` - the person did not choose
                     // this - but the vocabulary has no third outcome for
                     // "the scanner itself errored", and losing that
                     // distinction in telemetry is the accepted trade.
-                    onFinished(false)
+                    stage = CameraPermission.currentBlockedMessage.map(Stage.cameraBlocked)
+                        ?? .scannerFailed(error.localizedDescription)
                 case .encoding:
                     // Off the scanner straight away: "Reading receipt…"
                     // covers the encode as well as the read, and a tap on
@@ -92,6 +110,19 @@ struct CaptureFlowView: View {
 
         case .handlingPages:
             pagesBody
+
+        case .cameraBlocked(let message):
+            // Nothing was scanned, so Home has nothing to refresh.
+            CameraBlockedView(message: message) {
+                onFinished(false)
+            }
+
+        case .scannerFailed(let message):
+            ScanFailedView(title: "The scanner stopped", message: message) {
+                stage = .scanningIfCameraAllowed()
+            } onCancel: {
+                onFinished(false)
+            }
         }
     }
 
@@ -154,7 +185,7 @@ struct CaptureFlowView: View {
         case .scanFailed(let message):
             ScanFailedView(title: "Nothing was saved", message: message) {
                 captureModel.discardFailedScan()
-                stage = .scanning
+                stage = .scanningIfCameraAllowed()
             } onCancel: {
                 // Nothing changed, so Home has nothing to refresh.
                 onFinished(false)

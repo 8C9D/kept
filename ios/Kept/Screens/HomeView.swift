@@ -22,6 +22,10 @@ struct HomeView: View {
     @EnvironmentObject private var outbox: OutboxController
     @StateObject private var model: ReceiptListModel
     @ObservedObject private var options: ReceiptOptionsStore
+    /// The person's two privacy choices (2026-12-01). Read here for one
+    /// thing: whether the server says they have never been asked, which
+    /// sends Capture and Import to the choices screen instead.
+    @ObservedObject private var privacy: PrivacyChoicesStore
     #if DEBUG
     @State private var showServerSettings = false
     #endif
@@ -32,6 +36,14 @@ struct HomeView: View {
     @State private var showExport = false
     /// Pushes the manage-values screen (2026-09-01).
     @State private var showManageValues = false
+    /// Pushes the Privacy screen (2026-12-01).
+    @State private var showPrivacySettings = false
+    /// The one-time privacy choices screen, while it is up (2026-12-01).
+    @State private var showPrivacyChoices = false
+    /// Whether the list itself is on screen, with nothing pushed over it.
+    /// The choices screen only ever opens on its own from here
+    /// (`shouldPresentPrivacyChoices`).
+    @State private var rootIsVisible = false
     /// Whether the PDF file importer is up (2026-09-01). Multiple
     /// selection is allowed on purpose: the case this exists for is a
     /// folder of emailed receipts, not one attachment.
@@ -68,11 +80,12 @@ struct HomeView: View {
     private let api: APIClient
     private let eventLogger: EventLogger
 
-    init(api: APIClient, options: ReceiptOptionsStore, eventLogger: EventLogger) {
+    init(api: APIClient, options: ReceiptOptionsStore, privacy: PrivacyChoicesStore, eventLogger: EventLogger) {
         _model = StateObject(wrappedValue: ReceiptListModel(api: api, eventLogger: eventLogger))
         self.api = api
         self.eventLogger = eventLogger
         self.options = options
+        self.privacy = privacy
     }
 
     var body: some View {
@@ -119,6 +132,13 @@ struct HomeView: View {
             // for sticky month headers, so this is set deliberately rather
             // than left to whatever the ambient default resolves to.
             .listStyle(.plain)
+            .modifier(PrivacyScreens(
+                privacy: privacy,
+                showSettings: $showPrivacySettings,
+                showChoices: $showPrivacyChoices,
+                rootIsVisible: $rootIsVisible,
+                shouldPresentChoices: shouldPresentPrivacyChoices
+            ))
             .navigationTitle("Kept")
             .searchable(
                 text: $model.searchText,
@@ -148,7 +168,14 @@ struct HomeView: View {
                         // mostly for (2026-09-01: spec §6A consequence 2 -
                         // "the email backlog is a folder of PDFs").
                         Button {
-                            showPDFImporter = true
+                            // An import uploads receipts as surely as a
+                            // capture does, so it waits on the same
+                            // one-time question (2026-12-01).
+                            if privacy.needsChoices {
+                                showPrivacyChoices = true
+                            } else {
+                                showPDFImporter = true
+                            }
                         } label: {
                             Label("Import PDF…", systemImage: "doc.badge.plus")
                         }
@@ -165,6 +192,14 @@ struct HomeView: View {
                             showManageValues = true
                         } label: {
                             Label("Manage values", systemImage: "tag")
+                        }
+                        // The two privacy choices, the privacy policy and
+                        // support (2026-12-01, Guidelines 5.1.1 and
+                        // 5.1.2(i)). Harmless, so above Sign out.
+                        Button {
+                            showPrivacySettings = true
+                        } label: {
+                            Label("Privacy", systemImage: "hand.raised")
                         }
                         Button("Sign out", role: .destructive) {
                             session.signOut()
@@ -281,7 +316,13 @@ struct HomeView: View {
             }
             #endif
             .fullScreenCover(isPresented: $showCaptureFlow) {
-                CaptureFlowView(api: api, outbox: outbox, options: options, eventLogger: eventLogger) { didChangeAnything in
+                CaptureFlowView(
+                    api: api,
+                    outbox: outbox,
+                    options: options,
+                    privacy: privacy,
+                    eventLogger: eventLogger
+                ) { didChangeAnything in
                     showCaptureFlow = false
                     if didChangeAnything {
                         Task { await model.loadFirstPage() }
@@ -370,7 +411,10 @@ struct HomeView: View {
                 // Says what goes, and names the way to keep a copy first.
                 // These are tax records: a dialog that only said "this
                 // cannot be undone" would be true and still not enough.
-                Text("This permanently deletes your Kept account and every receipt in it, including the images. It cannot be undone. If you need the records, run an export from the web app first.")
+                // Immediate and complete is what DELETE /api/me does (the
+                // 2026-12-01 decision), and the one copy it does not reach,
+                // the backups, is stated rather than hidden.
+                Text("Your Kept account and every receipt in it, images included, are deleted immediately and completely. This cannot be undone. Backup copies are removed after 30 days. To keep a copy, use More, then Export, first.")
             }
             .alert(
                 session.accountDeletion.alertTitle,
@@ -457,6 +501,38 @@ struct HomeView: View {
                 Text(model.actionError ?? "")
             }
         }
+    }
+
+    // MARK: - Privacy choices (2026-12-01)
+
+    /// Whether the one-time choices screen should open on its own now: the
+    /// server says the person has never been asked, and nothing else is up.
+    ///
+    /// Never over anything else, because replacing or stacking on a capture
+    /// would cost the scan: the capture cover is the only copy of it. So the
+    /// screen waits for Home to be idle, and Capture and Import - the two
+    /// ways in to an upload - route here in the meantime. Whatever was
+    /// started before the answer was known sends nothing to Anthropic and
+    /// records nothing: both gates are closed until the server confirms a
+    /// yes (`PrivacyChoicesStore`).
+    private var shouldPresentPrivacyChoices: Bool {
+        guard privacy.needsChoices, !showPrivacyChoices, rootIsVisible else { return false }
+        #if DEBUG
+        let settingsAreUp = showServerSettings
+        #else
+        let settingsAreUp = false
+        #endif
+        let somethingIsUp = showCaptureFlow
+            || showConfirmQueue
+            || correctionForm != nil
+            || pdfImportRequest != nil
+            || showPDFImporter
+            || showDateRangeFilter
+            || discardCandidate != nil
+            || confirmingAccountDeletion
+            || session.accountDeletion == .inProgress
+            || settingsAreUp
+        return !somethingIsUp
     }
 
     // MARK: - Sort and filter (server-driven; §7.1)
@@ -584,7 +660,12 @@ struct HomeView: View {
     private var captureButton: some View {
         VStack(spacing: 8) {
             Button {
-                showCaptureFlow = true
+                // Never asked (2026-12-01): the question comes first.
+                if privacy.needsChoices {
+                    showPrivacyChoices = true
+                } else {
+                    showCaptureFlow = true
+                }
             } label: {
                 // An explicit HStack, not Label: inside a List, Label
                 // reserves a leading icon column and renders left-shifted
@@ -838,6 +919,54 @@ struct HomeView: View {
                 await model.retryLoadMore()
             }
         }
+    }
+}
+
+// MARK: - Privacy screens (2026-12-01)
+
+/// The Privacy screen push, the one-time choices cover, and the moment the
+/// cover opens on its own - one modifier, so Home's body stays inside what
+/// the type checker can manage.
+private struct PrivacyScreens: ViewModifier {
+    @ObservedObject var privacy: PrivacyChoicesStore
+    @Binding var showSettings: Bool
+    @Binding var showChoices: Bool
+    @Binding var rootIsVisible: Bool
+    /// `HomeView.shouldPresentPrivacyChoices`, re-read on every render.
+    let shouldPresentChoices: Bool
+
+    /// How long Home has to have been idle before the cover opens on its
+    /// own. Long enough for a capture cover's dismissal to finish: UIKit
+    /// refuses a presentation while another is still on its way out.
+    private static let settleDelay: Duration = .milliseconds(600)
+
+    func body(content: Content) -> some View {
+        content
+            // A pushed screen hides the list; coming back shows it again.
+            .onAppear { rootIsVisible = true }
+            .onDisappear { rootIsVisible = false }
+            .navigationDestination(isPresented: $showSettings) {
+                PrivacySettingsView(store: privacy)
+            }
+            // No way out but an answer the server confirms: Capture and
+            // Import wait on it.
+            .fullScreenCover(isPresented: $showChoices) {
+                PrivacyChoicesView(store: privacy) {
+                    showChoices = false
+                }
+                .interactiveDismissDisabled()
+            }
+            // Restarted whenever the answer changes, so anything opening in
+            // the meantime cancels the wait rather than racing it.
+            .task(id: shouldPresentChoices) {
+                guard shouldPresentChoices else { return }
+                do {
+                    try await Task.sleep(for: Self.settleDelay)
+                } catch {
+                    return
+                }
+                showChoices = true
+            }
     }
 }
 

@@ -201,8 +201,14 @@ enum ReceiptDateParser {
     /// stops anyone confirming any date they like on the form.
     private static let maxReceiptAgeYears = 7
 
-    static func bestDate(inLines lines: [String], capturedAt: Date) -> String? {
-        let captureDay = calendarDay(of: capturedAt)
+    /// `deviceCalendar` exists for tests (a Japanese or Buddhist phone);
+    /// the app always passes the real current calendar.
+    static func bestDate(
+        inLines lines: [String],
+        capturedAt: Date,
+        deviceCalendar: Calendar = .current
+    ) -> String? {
+        let captureDay = LocalGregorianCalendar.isoDay(of: capturedAt, deviceCalendar: deviceCalendar)
 
         struct Candidate {
             let iso: String
@@ -254,26 +260,13 @@ enum ReceiptDateParser {
 
     // MARK: - Calendar arithmetic
 
-    /// The capture day in the person's own calendar, exactly the day
-    /// `ReceiptFormat.calendarDate(of:)` would write on the receipt - not
-    /// UTC's opinion of it. Computed here rather than borrowed so this
-    /// module stays what §10.2 asks of it: pure, Foundation-only, with no
-    /// dependency on the formatting layer.
-    private static func calendarDay(of date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
-        guard let year = parts.year, let month = parts.month, let day = parts.day else {
-            // Unreachable - dateComponents with these units always yields
-            // them - and surfaced in debug rather than swallowed. The
-            // empty string degrades to "every reading is after the capture
-            // day", so the parser suggests no date at all and the confirm
-            // screen falls back to the capture day and says so. The other
-            // direction (a far-future capture day) would accept every
-            // reading on the receipt, which is the wrong way to be wrong.
-            assertionFailure("Calendar returned no year/month/day for \(date)")
-            return ""
-        }
-        return String(format: "%04d-%02d-%02d", year, month, day)
-    }
+    // The capture day above is exactly the day `ReceiptFormat.calendarDate(of:)`
+    // writes on the receipt: the same `LocalGregorianCalendar`, which is
+    // plain Foundation, so this module still stays what §10.2 asks of it -
+    // pure, with no dependency on the formatting layer. Until 2026-12-01 it
+    // read `Calendar.current`, and on a Japanese-calendar phone the capture
+    // day was "0008-..." - every reading on the receipt came after it, so no
+    // date was ever suggested.
 
     /// Whole years between two yyyy-mm-dd strings, by year component and a
     /// month/day comparison - integer arithmetic on the strings themselves,

@@ -305,10 +305,10 @@ struct ServerParsedSuggestions: Decodable, Equatable {
     }
 }
 
-/// The two ways POST /api/receipts/parse can legitimately say "not now",
+/// The ways POST /api/receipts/parse can legitimately say "not now",
 /// typed so callers can tell them from a bug (2026-09-01).
 ///
-/// Both are silent on the capture screen: the second opinion is an
+/// All are silent on the capture screen: the second opinion is an
 /// enhancement, and a person confirming a receipt in a shop must never be
 /// shown a network apology for something they did not ask for.
 enum ServerParseError: Error, Equatable {
@@ -317,6 +317,13 @@ enum ServerParseError: Error, Equatable {
     /// 502 `parse_failed` - the model itself failed or answered
     /// unusably.
     case failed
+    /// 409 `ai_consent_required` (2026-12-01) - the server holds no
+    /// permission from this person to send their receipt text to
+    /// Anthropic, so it sent nothing. The client checks the same choice
+    /// before calling and should never meet this; when it does (a choice
+    /// withdrawn on the web since this phone last asked), it is no
+    /// suggestion, said nowhere.
+    case consentRequired
 }
 
 extension ServerParseError: LocalizedError {
@@ -326,6 +333,8 @@ extension ServerParseError: LocalizedError {
             return "The server cannot read receipts right now."
         case .failed:
             return "The server could not read this receipt."
+        case .consentRequired:
+            return "Suggestions from Anthropic's AI are turned off for your account."
         }
     }
 }
@@ -550,18 +559,49 @@ struct SignInResponse: Decodable, Equatable {
 }
 
 /// GET /api/me (server/src/routes/me.ts's `profileOf`) - this user's own
-/// profile. Read here only for `fiscalYearEndMonth`/`fiscalYearEndDay`
-/// (proposal #10, 2026-08-28, Export/ExportView.swift's period presets) -
-/// spec §5.1 calls the pair "config, not an assumption": it defaults to 31
-/// December, but a preset that assumed that default rather than reading it
-/// would be silently wrong the moment someone sets a different one, and
-/// wrong in a way that produces a plausible-looking export. This client
-/// never writes these fields - PATCH /api/me exists server-side, but
-/// nothing here calls it.
+/// profile, and what PATCH /api/me answers with too. Read here for
+/// `fiscalYearEndMonth`/`fiscalYearEndDay` (proposal #10, 2026-08-28,
+/// Export/ExportView.swift's period presets) - spec §5.1 calls the pair
+/// "config, not an assumption": it defaults to 31 December, but a preset
+/// that assumed that default rather than reading it would be silently wrong
+/// the moment someone sets a different one, and wrong in a way that produces
+/// a plausible-looking export - and for `privacy` (2026-12-01). This client
+/// writes only the privacy choices, never the fiscal year end.
 struct Profile: Decodable, Equatable {
     let id: UUID
     let displayName: String?
     let email: String?
     let fiscalYearEndMonth: Int
     let fiscalYearEndDay: Int
+    /// Absent from a server that predates the privacy choices. Optional so
+    /// that server's answer still decodes for the export presets above;
+    /// `PrivacyChoicesStore` reads absence as "not confirmed", never as a
+    /// choice.
+    let privacy: PrivacyChoices?
+}
+
+/// The two per-user privacy choices (2026-12-01, `docs/DECISIONS.md`), as
+/// the server holds them so the iOS and web clients agree. Each is `true`
+/// (allowed), `false` (declined) or nil - never asked, which is where every
+/// account starts.
+///
+/// - `aiParse`: may the server send this person's receipt text and capture
+///   date to Anthropic for vendor, payment method and date suggestions -
+///   and a PDF receipt's amounts, which nothing else reads from its text
+///   (App Review Guideline 5.1.2(i): permission before personal data
+///   reaches a third-party AI).
+/// - `usageData`: may the app record which screens and fields they use
+///   (`POST /api/events`; Guideline 5.1.1(ii)).
+///
+/// Nothing in this app treats nil as either answer: only `true` opens
+/// anything.
+struct PrivacyChoices: Decodable, Equatable {
+    let aiParse: Bool?
+    let usageData: Bool?
+
+    /// Both questions have an answer, so the one-time choices screen has
+    /// nothing left to ask.
+    var isComplete: Bool {
+        aiParse != nil && usageData != nil
+    }
 }

@@ -69,6 +69,13 @@ final class EventQueue {
         trimToCapacity()
     }
 
+    /// Empties the queue without sending anything - what withdrawing the
+    /// usage-data choice, or signing out, does to whatever was waiting
+    /// (2026-12-01).
+    func removeAll() {
+        events.removeAll()
+    }
+
     private func trimToCapacity() {
         if events.count > capacity {
             events.removeFirst(events.count - capacity)

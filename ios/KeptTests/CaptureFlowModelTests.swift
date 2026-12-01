@@ -568,15 +568,19 @@ final class CaptureFlowSecondOpinionTests: XCTestCase {
         RecognizedLine(text: "Total 50", verticalCenter: 0.80, height: 0.02),
     ])
 
+    /// `aiParseAllowed` defaults to yes because every test here but the
+    /// consent ones is about what happens once the request goes out.
     private func makeModel(
         outbox: StubOutbox,
         remoteParse: CaptureFlowModel.RemoteParse?,
+        aiParseAllowed: @escaping @MainActor () -> Bool = { true },
         timeout: TimeInterval = 5
     ) -> CaptureFlowModel {
         CaptureFlowModel(
             outbox: outbox,
             recognizer: StubTextRecognizer(results: [Self.thinRead]),
             remoteParse: remoteParse,
+            allowsRemoteParse: aiParseAllowed,
             secondOpinionTimeout: timeout,
             now: { Self.captureInstant }
         )
@@ -737,6 +741,78 @@ final class CaptureFlowSecondOpinionTests: XCTestCase {
 
         try? await Task.sleep(nanoseconds: 30_000_000)
         XCTAssertEqual(confirm.vendorText, "YINGHUA LI")
+    }
+
+    // MARK: - Consent (2026-12-01, Guideline 5.1.2(i))
+
+    /// Without a confirmed yes the request never goes out: the text is
+    /// never offered to the server, so it can never reach Anthropic.
+    func testNoRequestIsMadeWithoutConsent() async {
+        let outbox = StubOutbox()
+        let called = Counter()
+        let model = makeModel(
+            outbox: outbox,
+            remoteParse: { _, _ in
+                await called.increment()
+                return ReceiptSuggestions(vendor: "JIMMY THE GREEK")
+            },
+            aiParseAllowed: { false }
+        )
+        await model.savePages([Data("page".utf8)])
+        guard let confirm = confirmModel(of: model) else { return XCTFail("no confirm screen") }
+
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        let calls = await called.value
+        XCTAssertEqual(calls, 0, "the second opinion went out without consent")
+        XCTAssertEqual(confirm.vendorText, "YINGHUA LI", "the on-device read stands alone")
+    }
+
+    /// The default is closed: a caller that never says yes never sends.
+    func testTheGateIsClosedByDefault() async {
+        let outbox = StubOutbox()
+        let called = Counter()
+        let model = CaptureFlowModel(
+            outbox: outbox,
+            recognizer: StubTextRecognizer(results: [Self.thinRead]),
+            remoteParse: { _, _ in
+                await called.increment()
+                return ReceiptSuggestions()
+            },
+            now: { Self.captureInstant }
+        )
+        await model.savePages([Data("page".utf8)])
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        let calls = await called.value
+        XCTAssertEqual(calls, 0)
+    }
+
+    /// Read when the form opens, not when the flow was built: a yes that
+    /// lands while the scanner is up counts for that scan.
+    func testTheChoiceIsReadWhenTheFormOpens() async {
+        let outbox = StubOutbox()
+        var allowed = false
+        let model = makeModel(
+            outbox: outbox,
+            remoteParse: { _, _ in ReceiptSuggestions(vendor: "JIMMY THE GREEK") },
+            aiParseAllowed: { allowed }
+        )
+        allowed = true
+        await model.savePages([Data("page".utf8)])
+        guard let confirm = confirmModel(of: model) else { return XCTFail("no confirm screen") }
+        await waitUntil({ confirm.vendorText == "JIMMY THE GREEK" }, "a yes given before the form opened was ignored")
+    }
+
+    /// The server refusing for want of consent is no suggestion, silently.
+    func testAConsentRefusalChangesNothingAndSaysNothing() async {
+        let outbox = StubOutbox()
+        let model = makeModel(outbox: outbox, remoteParse: { _, _ in throw ServerParseError.consentRequired })
+        await model.savePages([Data("page".utf8)])
+        guard let confirm = confirmModel(of: model) else { return XCTFail("no confirm screen") }
+
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(confirm.vendorText, "YINGHUA LI")
+        XCTAssertNil(confirm.saveError)
+        XCTAssertTrue(confirm.serverAmountAlternatives.isEmpty)
     }
 
     /// The vendor heuristic's known-vendor pass runs on the capture path
