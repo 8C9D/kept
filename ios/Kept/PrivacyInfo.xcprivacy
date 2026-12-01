@@ -174,6 +174,27 @@
 				<string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
 			</array>
 		</dict>
+		<!--
+			Purchase History (2026-12-01, owner's ruling): a stored receipt
+			is a record of what the person bought, where and when, so it is
+			declared as purchase history as well as other financial info and
+			other user content. Apple defines the type as "an account's or
+			individual's purchases or purchase tendencies"; declaring it
+			takes away a reviewer's argument that the label understates.
+			Linked, not tracking, App Functionality, as above.
+		-->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypePurchaseHistory</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
 	</array>
 
 	<key>NSPrivacyAccessedAPITypes</key>

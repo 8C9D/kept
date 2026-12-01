@@ -141,6 +141,16 @@ final class ShippedConfigurationTests: XCTestCase {
             productInteraction["NSPrivacyCollectedDataTypePurposes"] as? [String],
             ["NSPrivacyCollectedDataTypePurposeAnalytics"]
         )
+        // A stored receipt is a record of a purchase (2026-12-01, owner's
+        // ruling): declared as Purchase History for App Functionality, so
+        // the App Store label, which matches this file, does not understate.
+        let purchaseHistory = try XCTUnwrap(
+            collected.first { $0["NSPrivacyCollectedDataType"] as? String == "NSPrivacyCollectedDataTypePurchaseHistory" }
+        )
+        XCTAssertEqual(
+            purchaseHistory["NSPrivacyCollectedDataTypePurposes"] as? [String],
+            ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
+        )
     }
 
     func testEveryDeclaredDataTypeIsLinkedToIdentityAndNotUsedForTracking() throws {
