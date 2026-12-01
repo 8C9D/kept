@@ -1,6 +1,6 @@
-import { and, isNotNull, isNull, eq } from "drizzle-orm";
+import { and, exists, isNotNull, isNull, eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { receipts } from "../db/schema.js";
+import { receipts, users } from "../db/schema.js";
 import {
   RECEIPT_PARSE_PROMPT_VERSION,
   type LlmParseFailureRecord,
@@ -21,6 +21,25 @@ import type { OcrFieldSuggestions } from "../domain/ocrSuggestions.js";
  * set scored by `npm run parse-accuracy` - which is exactly what §7.3's
  * n=5 caveat needs.
  *
+ * Only receipts whose owner has said yes to AI suggestions are selected
+ * (2026-12-01, Guideline 5.1.2(i); domain/privacyChoices.ts). The rule is in
+ * the query itself, a join on `users`, so a receipt of anyone else is never
+ * read into this process, let alone sent. A person who has declined or was
+ * never asked keeps `llm_suggestions` null, which is the ordinary "not
+ * parsed yet" state: should they say yes later, the next sweep picks those
+ * receipts up.
+ *
+ * Saying no later stops the very next request, not just the next sweep.
+ * A sweep can hold a backlog for minutes, one request at a time, so the
+ * selection alone would let a withdrawal made mid-sweep go on being
+ * overridden until the sweep ran out of rows. Immediately before each
+ * request the sweep asks the database again whether that receipt's owner
+ * still says yes (`ownerStillAllowsAiParse`), and a row whose owner has
+ * withdrawn is counted `withdrawn` and never sent. What a withdrawal cannot
+ * recall is the one request already in flight when it landed: that was sent
+ * with permission, and its answer is recorded like any other - records
+ * already written stay, immutable like every record here.
+ *
  * Concurrency is bounded at one request in flight, as the backfill's is,
  * and 429/5xx backoff is the SDK's built-in retry inside the injected
  * parse function. Writes keep the immutability clause: the UPDATE re-checks
@@ -35,7 +54,12 @@ export interface SweepRow {
   status: "pending" | "confirmed";
 }
 
-export type SweepOutcome = "written" | "superseded" | "failed" | "abandoned";
+export type SweepOutcome =
+  | "written"
+  | "superseded"
+  | "failed"
+  | "abandoned"
+  | "withdrawn";
 
 /**
  * How many failed parses a receipt gets before the sweep writes a failure
@@ -52,6 +76,9 @@ export interface LlmParseSweepResult {
   written: number;
   /** Rows another writer filled between this sweep's read and its write. */
   superseded: number;
+  /** Rows whose owner withdrew their yes after this sweep selected them:
+   * never sent, and left null for a later yes to pick up. */
+  withdrawn: number;
   /** `abandoned`: this failure was the row's last - a failure record now
    * occupies the column and no sweep will select the row again. */
   failed: { id: string; error: unknown; abandoned: boolean }[];
@@ -111,6 +138,13 @@ export async function runLlmParseSweep(
       capturedAt: receipts.capturedAt,
     })
     .from(receipts)
+    // The consent gate (see the file header): an inner join, so a receipt
+    // whose owner's choice is false or null is not in the result at all.
+    // `= true` rather than `IS NOT FALSE`, because never-asked is a no.
+    .innerJoin(
+      users,
+      and(eq(users.id, receipts.userId), eq(users.aiParseAllowed, true)),
+    )
     .where(
       and(
         isNotNull(receipts.ocrRawText),
@@ -124,6 +158,7 @@ export async function runLlmParseSweep(
     attempted: rows.length,
     written: 0,
     superseded: 0,
+    withdrawn: 0,
     failed: [],
   };
 
@@ -131,6 +166,15 @@ export async function runLlmParseSweep(
     if (row.ocrRawText === null) {
       // Filtered to non-null above; reaching this means the query broke.
       throw new Error(`Receipt ${row.id} lost its OCR text between query and read`);
+    }
+    // The second consent check (file header): the selection above may be
+    // minutes old by now. Outside the try below on purpose - a database that
+    // cannot answer this has not said yes, so the sweep stops with nothing
+    // sent rather than counting the row towards a parse failure record.
+    if (!(await ownerStillAllowsAiParse(deps.db, row.id))) {
+      result.withdrawn += 1;
+      deps.onRow?.(row, "withdrawn");
+      continue;
     }
     try {
       const suggestions = await deps.parse(row.ocrRawText, row.capturedAt);
@@ -182,6 +226,39 @@ export async function runLlmParseSweep(
 }
 
 /**
+ * Whether this receipt's owner says yes to AI suggestions right now: the
+ * same rule as the selection's join, asked in SQL for one row immediately
+ * before its request. An EXISTS on `users` rather than a value carried from
+ * the selection, because the selection's answer is exactly what may have
+ * gone stale.
+ */
+async function ownerStillAllowsAiParse(
+  db: Db,
+  receiptId: string,
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.id, receiptId),
+        exists(
+          db
+            .select({ id: users.id })
+            .from(users)
+            .where(
+              and(
+                eq(users.id, receipts.userId),
+                eq(users.aiParseAllowed, true),
+              ),
+            ),
+        ),
+      ),
+    );
+  return rows.length > 0;
+}
+
+/**
  * The null-only guarded write, for success and failure records alike.
  * Returns false when the immutability clause refused because another
  * writer landed first.
@@ -226,8 +303,9 @@ export function createLlmParseSweep(
         if (result.attempted > 0) {
           console.log(
             `LLM parse sweep: ${result.written} written, ` +
-              `${result.superseded} superseded, ${result.failed.length} failed ` +
-              `of ${result.attempted}`,
+              `${result.superseded} superseded, ` +
+              `${result.withdrawn} withdrawn (consent revoked mid-sweep, not sent), ` +
+              `${result.failed.length} failed of ${result.attempted}`,
           );
         }
         for (const failure of result.failed) {

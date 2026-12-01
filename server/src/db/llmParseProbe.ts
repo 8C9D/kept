@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { LOCAL_DEV_DATABASE_URL, createDb } from "./client.js";
 import { assertLocalDatabase } from "./databaseUrl.js";
 import type { OcrFieldSuggestions } from "../domain/ocrSuggestions.js";
+import { consentSkipLine, selectProbeRows } from "./aiParseConsentQueries.js";
 import {
   resolveReceiptParseModel,
   parseReceiptText,
@@ -38,8 +39,8 @@ if (apiKey === undefined || apiKey === "") {
   process.exit(1);
 }
 
-const idArg = process.argv[2];
-if (idArg === undefined || idArg === "") {
+const idArg: string = process.argv[2] ?? "";
+if (idArg === "") {
   console.error("Usage: npm run parse-llm-probe -- <receipt-id or unique prefix>");
   process.exit(1);
 }
@@ -77,22 +78,19 @@ const { pool } = createDb(databaseUrl);
 const client = new Anthropic({ apiKey });
 
 async function probe() {
-  const result = await pool.query<{
-    id: string;
-    vendor: string | null;
-    ocr_raw_text: string | null;
-    // The parse takes the capture date since 2026-09-01, so the probe has
-    // to select it. Deliberately NOT rotated with the digits below: it is
-    // request metadata, not receipt text, and corrupting it would test
-    // something other than "does the output track the raw text".
-    captured_at: Date;
-  }>(
-    "select id, vendor, ocr_raw_text, captured_at from receipts where id::text like $1 || '%' and deleted_at is null",
-    [idArg],
-  );
+  // Consent-gated in the selection itself (aiParseConsentQueries.ts): a
+  // local restore of production holds real people's receipts, and only one
+  // whose owner said yes may be sent. The skip count is stated before the
+  // exactly-one check, so a refusal names consent as its reason when it is.
+  const result = await selectProbeRows(pool, idArg);
+  console.log(consentSkipLine(result.skippedForConsent));
   if (result.rows.length !== 1) {
     throw new Error(
-      `Expected exactly one live receipt matching "${idArg}", found ${result.rows.length}`,
+      `Expected exactly one live receipt matching "${idArg}" whose owner ` +
+        `allows AI suggestions, found ${result.rows.length}` +
+        (result.skippedForConsent > 0
+          ? ` (${result.skippedForConsent} more matched, skipped for no consent)`
+          : ""),
     );
   }
   const row = result.rows[0]!;

@@ -54,6 +54,12 @@ beforeEach(async () => {
   await harness.resetDatabase();
   parsedTexts.length = 0;
   ({ token, userId } = await harness.signIn("input-boundary-user"));
+  // Two cases below reach the parse route and the events route, which since
+  // 2026-12-01 do their work only with the person's yes.
+  await harness.setPrivacy(token, {
+    aiParseAllowed: true,
+    usageDataAllowed: true,
+  });
 });
 
 function createBody(fields: Record<string, unknown>) {

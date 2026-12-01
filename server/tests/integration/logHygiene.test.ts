@@ -79,6 +79,9 @@ let restoreConsole: (() => void) | null = null;
 beforeEach(async () => {
   await harness.resetDatabase();
   ({ token, userId } = await harness.signIn("log-hygiene-user"));
+  // The sweep cases below need a receipt the sweep will select, and since
+  // 2026-12-01 it selects only an owner who has allowed AI suggestions.
+  await harness.setPrivacy(token, { aiParseAllowed: true });
   lines = [];
 });
 

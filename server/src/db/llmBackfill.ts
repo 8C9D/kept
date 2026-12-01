@@ -66,6 +66,8 @@ async function backfill() {
         console.error(error);
       } else if (outcome === "superseded") {
         console.log(`  superseded  ${label} (another writer filled it first)`);
+      } else if (outcome === "withdrawn") {
+        console.log(`  withdrawn   ${label} (owner withdrew AI consent mid-run; not sent)`);
       } else {
         console.log(`  ok          ${label}`);
       }
@@ -76,13 +78,18 @@ async function backfill() {
 
   if (result.attempted === 0) {
     console.log(
-      "Nothing to backfill: every live receipt with OCR text already has an LLM suggestion record.",
+      "Nothing to backfill: every live receipt with OCR text, of every owner who allows AI " +
+        "suggestions, already has an LLM suggestion record. Receipts of owners who have not " +
+        "allowed them are never selected (llmParseSweep.ts).",
     );
     return;
   }
   console.log(
     `\n${result.written}/${result.attempted} backfilled` +
       (result.superseded > 0 ? `, ${result.superseded} superseded` : "") +
+      (result.withdrawn > 0
+        ? `, ${result.withdrawn} withdrawn (consent revoked mid-run, not sent)`
+        : "") +
       (result.failed.length > 0
         ? `, ${result.failed.length} failed (listed above)`
         : ""),

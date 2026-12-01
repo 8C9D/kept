@@ -652,11 +652,24 @@ export const exportRequestSchema = z.union([
     }),
 ]);
 
+/**
+ * `aiParseAllowed` and `usageDataAllowed` are the person's privacy choices
+ * (2026-12-01, domain/privacyChoices.ts). Booleans only, never null: a
+ * person answers the question, and "un-ask me" is not an answer anyone
+ * gives, so a choice once made can change but cannot go back to never-asked.
+ * Either alone is a complete PATCH - the first-run consent screen sends both,
+ * the Privacy screen sends whichever toggle moved.
+ *
+ * Strict, like every schema here: a body naming a user id is refused, so a
+ * consent can only ever be given for the session's own account.
+ */
 export const updateMeSchema = z
   .strictObject({
     displayName: nullableLabel(200).optional(),
     fiscalYearEndMonth: z.number().int().min(1).max(12).optional(),
     fiscalYearEndDay: z.number().int().min(1).max(31).optional(),
+    aiParseAllowed: z.boolean().optional(),
+    usageDataAllowed: z.boolean().optional(),
   })
   .refine((fields) => Object.keys(fields).length > 0, {
     error: "at least one field must be provided",

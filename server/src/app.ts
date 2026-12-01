@@ -45,7 +45,8 @@ export interface AppDependencies {
   edgeSharedSecret?: string;
   /**
    * The server-side LLM parse sweep; the receipt routes kick it after a
-   * capture lands OCR text. Optional because local development without an
+   * capture lands OCR text, and `PATCH /api/me` kicks it when a person turns
+   * AI suggestions on (2026-12-01). Optional because local development without an
    * ANTHROPIC_API_KEY runs heuristic-only; production always has it
    * (productionEnv.ts refuses to start without the key).
    */

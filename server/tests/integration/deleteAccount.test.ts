@@ -54,8 +54,13 @@ async function captureReceipt(
  * for all user actions" - 2026-08-28). No field value is ever sent; this
  * exists only to prove `DELETE /api/me` also destroys the log, not to
  * exercise the logging endpoint itself (events.test.ts owns that).
+ *
+ * The person allows usage data first: since 2026-12-01 the route records
+ * nothing without that yes, and a deletion test whose log was never written
+ * would prove nothing about the log.
  */
 async function logEvent(token: string): Promise<void> {
+  await harness.setPrivacy(token, { usageDataAllowed: true });
   const response = await harness.request(token, "POST", "/api/events", {
     events: [
       {
@@ -69,6 +74,10 @@ async function logEvent(token: string): Promise<void> {
   });
   if (response.status !== 202) {
     throw new Error(`Test event log failed with status ${response.status}`);
+  }
+  const body = (await response.json()) as { accepted: number };
+  if (body.accepted !== 1) {
+    throw new Error(`Test event log recorded ${body.accepted} events, not 1`);
   }
 }
 
@@ -314,6 +323,140 @@ describe("DELETE /api/me (account deletion)", () => {
     // above only imply.
     const theirProfile = await harness.request(other.token, "GET", "/api/me");
     expect(theirProfile.status).toBe(200);
+  });
+
+  /**
+   * Release checklist 1.11. The case above proves the other account's rows
+   * are still THERE; this one proves they are unchanged, column for column,
+   * and their bytes byte for byte - a deletion that rewrote a neighbour's
+   * row (a stray UPDATE, a cascade someone adds later) would pass a presence
+   * check. The neighbour is given every kind of row an account can hold,
+   * including a tombstoned receipt, a pending one, an unfinished export and
+   * both privacy choices made, and the deleting account is given the same,
+   * so every DELETE in the route has rows of both owners in front of it.
+   */
+  it("leaves every row and object of another account exactly as it was", async () => {
+    const other = await harness.signIn("untouched-user", "Untouched User");
+
+    async function populate(
+      account: { token: string; userId: string },
+      shaPrefix: string,
+    ): Promise<string[]> {
+      await harness.setPrivacy(account.token, {
+        aiParseAllowed: true,
+        usageDataAllowed: true,
+      });
+      const kept = await captureReceipt(
+        account.token,
+        account.userId,
+        `${shaPrefix}1`.padEnd(64, "0"),
+        { category: `${shaPrefix} category`, paymentMethod: "visa" },
+      );
+      const pending = await captureReceipt(
+        account.token,
+        account.userId,
+        `${shaPrefix}2`.padEnd(64, "0"),
+        { status: "pending", totalCents: null },
+      );
+      const tombstoned = await captureReceipt(
+        account.token,
+        account.userId,
+        `${shaPrefix}3`.padEnd(64, "0"),
+      );
+      expect(
+        (
+          await harness.request(
+            account.token,
+            "DELETE",
+            `/api/receipts/${tombstoned.id}`,
+          )
+        ).status,
+      ).toBe(204);
+      const exportKey = await completedExport(account.userId);
+      await harness.db
+        .insert(exportJobs)
+        .values({
+          userId: account.userId,
+          status: "queued",
+          periodStart: "2025-01-01",
+          periodEnd: "2025-12-31",
+        });
+      await logEvent(account.token);
+      return [kept.objectKey, pending.objectKey, tombstoned.objectKey, exportKey];
+    }
+
+    const theirKeys = await populate(other, "d");
+    await populate({ token, userId }, "e");
+
+    async function snapshotOf(ownerId: string) {
+      const byId = <T extends { id: string }>(rows: T[]) =>
+        [...rows].sort((a, b) => a.id.localeCompare(b.id));
+      return {
+        users: await harness.db.select().from(users).where(eq(users.id, ownerId)),
+        receipts: byId(
+          await harness.db.select().from(receipts).where(eq(receipts.userId, ownerId)),
+        ),
+        receiptImages: byId(
+          await harness.db
+            .select()
+            .from(receiptImages)
+            .where(eq(receiptImages.userId, ownerId)),
+        ),
+        receiptFieldOptions: byId(
+          await harness.db
+            .select()
+            .from(receiptFieldOptions)
+            .where(eq(receiptFieldOptions.userId, ownerId)),
+        ),
+        exportJobs: byId(
+          await harness.db
+            .select()
+            .from(exportJobs)
+            .where(eq(exportJobs.userId, ownerId)),
+        ),
+        userEvents: byId(
+          await harness.db
+            .select()
+            .from(userEvents)
+            .where(eq(userEvents.userId, ownerId)),
+        ),
+      };
+    }
+    const before = await snapshotOf(other.userId);
+    const bytesBefore = theirKeys.map((key) => harness.storage.objects.get(key));
+    // The fixture is what makes the comparison mean something: every table
+    // holds rows of theirs, and the privacy choices are made, not null.
+    expect(before.users[0]?.aiParseAllowed).toBe(true);
+    expect(before.users[0]?.usageDataAllowed).toBe(true);
+    expect(before.users[0]?.aiParseDecidedAt).toBeInstanceOf(Date);
+    expect(before.receipts).toHaveLength(3);
+    expect(before.receiptImages).toHaveLength(3);
+    expect(before.receiptFieldOptions.length).toBeGreaterThan(0);
+    expect(before.exportJobs).toHaveLength(2);
+    expect(before.userEvents).toHaveLength(1);
+    expect(bytesBefore.every((bytes) => bytes !== undefined)).toBe(true);
+
+    expect((await harness.request(token, "DELETE", "/api/me")).status).toBe(204);
+
+    expect(await snapshotOf(other.userId)).toEqual(before);
+    expect(theirKeys.map((key) => harness.storage.objects.get(key))).toEqual(
+      bytesBefore,
+    );
+    // And the deleting account's own choices went with its row: no
+    // users row, so no consent record, survives for the deleted id.
+    expect(await snapshotOf(userId)).toEqual({
+      users: [],
+      receipts: [],
+      receiptImages: [],
+      receiptFieldOptions: [],
+      exportJobs: [],
+      userEvents: [],
+    });
+    expect(
+      [...harness.storage.objects.keys()].every(
+        (key) => !key.startsWith(`${userId}/`) && !key.includes(`/${userId}/`),
+      ),
+    ).toBe(true);
   });
 
   it("forwards the client's authorization code to Apple's revocation", async () => {
