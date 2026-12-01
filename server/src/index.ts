@@ -8,6 +8,7 @@ import {
 import { createAppleIdentityVerifier } from "./auth/appleVerifier.js";
 import { createSessionTokens } from "./auth/session.js";
 import { assertDatabaseReachable, createDb } from "./db/client.js";
+import { createEventsPruneJob } from "./db/eventRetention.js";
 import { databaseIdentity } from "./db/databaseUrl.js";
 import { errorSummary } from "./observability/errorSummary.js";
 import {
@@ -341,6 +342,13 @@ if (llmParseSweep === undefined) {
   sweepTimer.unref();
 }
 
+// `user_events` retention (2026-12-01): the privacy policy promises usage
+// data is kept up to 180 days, so the server deletes older rows itself, once
+// at boot and then daily, whatever else is configured. Its own timer is
+// unref'd like the sweep's, and the shutdown drain stops it beside the sweep.
+const eventsPruneJob = createEventsPruneJob({ db });
+eventsPruneJob.start();
+
 if (webOrigins.length > 0) {
   // Stated at boot like the storage default: which origins may call from a
   // browser is part of the deployed shape, and a silent grant is how a
@@ -460,6 +468,8 @@ async function drainAndExit(): Promise<void> {
   if (sweepTimer !== undefined) {
     clearInterval(sweepTimer);
   }
+  // The daily events prune, for the same reason and with the same caveat.
+  eventsPruneJob.stop();
 
   const closed = new Promise<void>((resolve, reject) => {
     // `close` stops the listener at once, then waits for the connections that
