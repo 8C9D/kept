@@ -1,10 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { LOCAL_DEV_DATABASE_URL, createDb } from "./client.js";
 import { assertLocalDatabase } from "./databaseUrl.js";
+import { RECEIPT_PARSE_PROMPT_VERSION } from "../domain/llmSuggestions.js";
 import {
-  RECEIPT_PARSE_PROMPT_VERSION,
-  type LlmSuggestionRecord,
-} from "../domain/llmSuggestions.js";
+  consentSkipLine,
+  selectReparseRows,
+} from "./aiParseConsentQueries.js";
 import { OCR_SUGGESTION_FIELDS } from "../domain/ocrSuggestions.js";
 import type { OcrFieldSuggestions } from "../domain/ocrSuggestions.js";
 import {
@@ -64,23 +65,17 @@ function show(value: string | number | null): string {
 }
 
 async function reparse() {
-  const result = await pool.query<{
-    id: string;
-    vendor: string | null;
-    ocr_raw_text: string | null;
-    // Selected since 2026-09-01: the parse request states the capture date,
-    // and a reparse that invented one would not be reparsing the same
-    // request the stored record came from.
-    captured_at: Date;
-    llm_suggestions: LlmSuggestionRecord;
-  }>(
-    `select id, vendor, ocr_raw_text, captured_at, llm_suggestions
-     from receipts
-     where status = 'confirmed' and llm_suggestions is not null and deleted_at is null
-     order by created_at`,
-  );
+  // Consent-gated in the selection itself (aiParseConsentQueries.ts): a
+  // local restore of production holds real people's receipts, and only those
+  // whose owner said yes may be sent. The count of the rest is stated first,
+  // on every run, including a run that then finds nothing to do.
+  const result = await selectReparseRows(pool);
+  console.log(consentSkipLine(result.skippedForConsent));
   if (result.rows.length === 0) {
-    console.log("No confirmed receipts with an llm_suggestions record to reparse.");
+    console.log(
+      "No confirmed receipts with an llm_suggestions record, owned by someone " +
+        "who allows AI suggestions, to reparse.",
+    );
     await pool.end();
     return;
   }
