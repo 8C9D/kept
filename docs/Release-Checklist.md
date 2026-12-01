@@ -303,6 +303,7 @@ The case-by-case script, written from the code, is the device test matrix kept w
 - [ ] **7.1** Final gate: every box above ticked or explicitly accepted, the owner has read the open-risk list, and nothing changed since phase 5. [O]
 - [ ] **7.2** Attach the new build to the version that has unresolved issues and resubmit it from there; in the App Review message, answer each of Apple's earlier questions and list what changed, with the recording. [O][ASC]
 - [ ] **7.3** If 0.1 chose unlisted, file or refile the unlisted request as Account Holder once the build is submitted. [O]
+- [ ] **7.3a** If 0.1 chose public and an unlisted request was ever filed, ask Apple to withdraw it and say so in the Review Notes: an unlisted conversion is permanent for the app record. [O]
 - [ ] **7.4** Watch for App Review messages and answer the same day; any requested change goes back through the phases it touches. [O]
 
 ## Phase 8 · Release and after
