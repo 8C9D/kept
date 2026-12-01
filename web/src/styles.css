@@ -261,12 +261,15 @@ label > textarea {
 @media (min-width: 40rem) {
   .topbar-actions { flex-basis: auto; }
 }
-.topbar .signout {
+.topbar .signout,
+.topbar .quiet {
   border-color: transparent;
   background: none;
   color: var(--muted);
 }
-.topbar .signout:hover:not(:disabled) { color: var(--ink); border-color: var(--line-strong); }
+.topbar .signout:hover:not(:disabled),
+.topbar .quiet:hover:not(:disabled) { color: var(--ink); border-color: var(--line-strong); }
+.topbar .quiet.active { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; }
 
 /* Over the view, never instead of it: the point of this banner is that the
    form underneath stays mounted, so it sticks to the top of a long form
@@ -752,3 +755,76 @@ button.download-link:hover:not(:disabled) { background: var(--accent-line); colo
 .rename-editor label { flex: 1; min-width: 12rem; }
 .rename-editor input { width: 100%; }
 .rename-editor .warning { flex-basis: 100%; margin: 0; }
+
+/* Privacy (2026-12-01) - the one-time choices dialog, the Privacy screen,
+   and the policy links in the chrome. The dialog is the one modal in the
+   app, and deliberately so: the app behind it is `inert` until both
+   choices are made, because uploading before them is what the contract
+   forbids. Plain radios, nothing preselected, no colour that leans toward
+   either answer. */
+.privacy-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 8vh 1rem 1rem;
+  overflow-y: auto;
+  background: rgba(26, 31, 22, 0.45);
+}
+.privacy-dialog {
+  width: 100%;
+  max-width: 36rem;
+  padding: 1.4rem 1.5rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: 0 12px 40px rgba(26, 31, 22, 0.25);
+}
+.privacy-dialog h2 { font-size: var(--fs-lg); color: var(--accent-ink); letter-spacing: -0.01em; }
+.privacy-dialog h2:focus { outline: none; }
+.privacy-choice {
+  margin: 0 0 1rem;
+  padding: 0.8rem 1rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.privacy-choice legend { padding: 0 0.3rem; font-weight: 700; font-size: var(--fs-sm); color: var(--ink); }
+.privacy-choice p { font-size: var(--fs-sm); color: var(--ink-soft); }
+.choice-options { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+/* Not the app's caption-over-control label: a radio and its word on one line. */
+.choice-options label {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink);
+  text-transform: none;
+  letter-spacing: normal;
+  cursor: pointer;
+}
+.choice-options input[type="radio"] { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); }
+.privacy-choice:disabled .choice-options label { cursor: default; opacity: 0.6; }
+.privacy-actions { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; margin: 0.4rem 0 0.8rem; }
+.privacy-actions button.primary { padding: 0.5rem 1.4rem; font-size: var(--fs-sm); }
+.privacy-actions button.link { margin-left: auto; }
+
+.privacy-view { max-width: 42rem; }
+.privacy-view .privacy-note { margin: -0.5rem 0 1rem; }
+.privacy-view h3 { font-size: var(--fs-sm); margin-top: 1.4rem; }
+.privacy-more { padding-left: 1.1rem; font-size: var(--fs-sm); color: var(--ink-soft); }
+.privacy-more li { margin-bottom: 0.4rem; }
+
+.policy-links a { color: var(--accent-ink); font-weight: 600; text-underline-offset: 0.15em; }
+.policy-links a:hover { color: var(--accent); }
+.signin-links { font-size: var(--fs-xs); }
+.app-footer {
+  max-width: 75rem;
+  margin: 0 auto;
+  padding: 0 1.5rem 2rem;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}

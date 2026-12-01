@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, KeptApi } from "../api.js";
+import { PolicyLinks } from "./Privacy.js";
 
 /**
  * Sign in with Apple for the web (spec §7A). Apple's JS drives a popup
@@ -46,6 +47,11 @@ export function SignIn({
       <h1>Kept</h1>
       <p>Sign in to see your receipts.</p>
       <SignInControls onSignedIn={onSignedIn} />
+      {/* Reachable before an account exists (Guideline 5.1.1(i), the
+          2026-12-01 contract): what signing in agrees to is readable first. */}
+      <p className="signin-links">
+        <PolicyLinks />
+      </p>
     </div>
   );
 }

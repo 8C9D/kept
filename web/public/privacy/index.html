@@ -17,9 +17,13 @@
   h1 { font-size: 1.6rem; }
   h2 { font-size: 1.15rem; margin-top: 2rem; }
   ul { padding-left: 1.4rem; }
+  li { margin-bottom: 0.35rem; }
+  a { color: #1f6f43; }
+  .lede { font-size: 1.05rem; }
   footer { margin-top: 3rem; font-size: 0.85rem; color: #666; }
   @media (prefers-color-scheme: dark) {
     body { color: #e6e6e2; background: #171917; }
+    a { color: #8fd1a8; }
     footer { color: #9a9a96; }
   }
 </style>
@@ -27,61 +31,176 @@
 <body>
 <h1>Kept Receipts — Privacy Policy</h1>
 
-<p>Kept Receipts is a small, unlisted receipt-keeping app built for a small
-business. It scans paper receipts, lets you confirm the details, and stores
-them so a year-end summary can go to an accountant. It is not a public
-product and has no ambition to be one.</p>
+<p class="lede">Kept Receipts (“Kept”) is a receipt-keeping app for iPhone
+and the web. You photograph or upload a receipt, confirm its details, and
+Kept keeps it so you can produce a year-end export for your accountant. This
+policy says what Kept collects, why, who else handles it, where it is
+stored, and the choices you have.</p>
 
-<h2>What the app collects</h2>
+<h2>Who is responsible</h2>
+<p>Kept is run by 8C9D (“the operator”, “we”). The operator is responsible
+for the personal information Kept holds and is the person in charge of the
+protection of personal information. You can reach the operator at
+<a href="mailto:privacy@keptapp.net">privacy@keptapp.net</a>. Mail to that
+address is forwarded by Cloudflare to the operator’s inbox.</p>
+
+<h2>What Kept collects</h2>
+<p>You sign in with Apple; there is no other way to create an account and no
+password. Kept collects:</p>
 <ul>
-  <li><strong>Name and email address</strong> — provided by Sign in with
-  Apple when you create your account (Apple may give us a private relay
-  address instead of your real one; either is fine).</li>
-  <li><strong>A user ID</strong> — the identifier Apple issues for your
-  account, used to keep your receipts yours.</li>
-  <li><strong>Financial information from your receipts</strong> — amounts
-  and tax figures (such as HST).</li>
-  <li><strong>Receipt photos</strong> — the images you scan.</li>
-  <li><strong>Other receipt details</strong> — vendor names, dates,
-  categories, and notes you enter.</li>
-  <li><strong>Usage and interaction data</strong> — added August 28, 2026.
-  Which screens and actions you use: for example, that a field was edited
-  and how many times, that a suggested value was kept or changed, or that
-  an export was started. This is never the values themselves — no vendor
-  names, amounts, dates, categories, or notes are ever included, only that
-  an action happened and which field it concerned.</li>
+  <li><strong>Your Apple user identifier</strong> — the identifier Apple
+  issues to Kept for your Apple account. It is what your account is, and
+  what keeps your receipts yours.</li>
+  <li><strong>Your email address</strong>, as Apple provides it. Apple may
+  give Kept a private relay address instead of your real one.</li>
+  <li><strong>Your name</strong>, if Apple provides it when you first sign
+  in. Apple may provide none.</li>
+  <li><strong>Receipt photos and files</strong> — the images and PDFs you
+  capture or upload.</li>
+  <li><strong>Financial details from your receipts</strong> — amounts,
+  taxes such as HST, tips and other fees, the currency, and the payment
+  method you record (for example “Visa ending 4412”). Kept never asks for a
+  card number.</li>
+  <li><strong>Other receipt details</strong> — the vendor, the purchase date
+  and the date you captured or uploaded the receipt, the category and notes
+  you enter, and the text read from the receipt. That text is read on your
+  device: from the photo or PDF on iPhone, and from a PDF in your browser
+  on the web.</li>
+  <li><strong>Usage data, only if you allow it</strong> — which screens and
+  actions you use: for example, that a field was edited and how many times,
+  that a suggested value was kept or changed, or that an export was
+  started. It never includes what you type or the values on a receipt.</li>
+</ul>
+<p>All of it is linked to your account. Kept does not ask for your location
+or your contacts, does not track you across other companies’ apps or
+websites, and contains no advertising or third-party analytics. A file you
+upload or import is stored as it is, including anything embedded in it
+(some photos record where they were taken). On the web, your sign-in is
+kept in your browser’s local storage until you sign out or it expires after
+30 days.</p>
+
+<h2>Why it is used</h2>
+<ul>
+  <li><strong>To keep your receipts and produce your year-end
+  export.</strong> This is what your account, your receipts and their images
+  are for.</li>
+  <li><strong>To suggest receipt details, only if you allow it</strong> —
+  see Anthropic, below.</li>
+  <li><strong>To improve the app, only if you allow usage data</strong> —
+  for example, to see whether a suggested amount usually needs correcting.
+  Usage data is read only by the operator and is never combined with data
+  from anywhere else.</li>
+</ul>
+<p>Your information is never used for advertising or profiling, and it is
+never sold or rented.</p>
+
+<h2>Who else handles it</h2>
+<p>Kept uses these service providers to run the service, and shares with
+each only what that job needs:</p>
+<ul>
+  <li><strong>Neon</strong> — the Postgres database that holds your account
+  and your receipts, hosted on AWS in US East (Ohio), United States.</li>
+  <li><strong>Cloudflare</strong> — R2 object storage for receipt images,
+  PDFs and export files, in its Eastern North America region. Cloudflare
+  also runs the network in front of Kept: every connection to keptapp.net
+  and api.keptapp.net passes through it, including your IP address, so
+  that the service can be delivered and protected. It also serves the web
+  app and forwards email sent to the address above.</li>
+  <li><strong>A cloud virtual machine in the United States</strong> runs
+  Kept’s application server.</li>
+  <li><strong>Anthropic</strong> (United States), <strong>only if you allow
+  it in the app.</strong> Kept sends Anthropic the text read from a receipt
+  and the date you captured or uploaded it. Kept adds nothing that
+  identifies your account, but the text can include whatever is printed on
+  the receipt. Anthropic’s Claude AI model reads that text and suggests the
+  vendor, the payment method and the purchase date; for a receipt that came
+  from a PDF, it also suggests the amounts. Every suggestion is shown to you
+  to confirm, and nothing is saved until you do. Your receipt images and
+  anything you type are never sent. How Anthropic handles the text is
+  governed by
+  <a href="https://www.anthropic.com/legal/privacy">Anthropic’s privacy
+  policy</a>.</li>
+  <li><strong>Apple</strong> — Sign in with Apple, which confirms who you
+  are when you sign in.</li>
+</ul>
+<p>No one else: no advertising networks, no data brokers, no analytics
+companies.</p>
+
+<h2>Where it is stored</h2>
+<p>Kept’s servers and service providers are in the United States, so your
+information is stored and processed outside Canada (and outside Québec).
+While it is there, it is subject to United States law and may be accessible
+to courts, law enforcement and national security authorities there.</p>
+
+<h2>Your choices</h2>
+<p>Kept asks you two questions when you sign in, with nothing preselected:
+whether to allow suggestions from Anthropic’s AI, and whether to allow usage
+data. You can change either answer at any time in the app’s Privacy screen,
+on iPhone or on the web, and your answer applies to your account
+everywhere.</p>
+<ul>
+  <li>Turning AI suggestions off stops any more receipt text being sent to
+  Anthropic. Suggestions already made stay with their receipts until you
+  delete the receipt or your account.</li>
+  <li>Turning usage data off stops any more being recorded. What was
+  already recorded is kept for up to 180 days, or until you delete your
+  account.</li>
 </ul>
 
-<h2>How it is used</h2>
-<p>Your receipts and the account information above exist for one purpose:
-keeping your receipts and producing your year-end export. Usage and
-interaction data exists for a second, narrower purpose: seeing which parts
-of the app work well and which don't — for example, whether a suggested
-amount usually needs correcting. All of it is linked to your account,
-because receipts that are not linked to their owner are useless. None of it
-is used for tracking, advertising, or profiling — the app contains no
-third-party analytics and no advertising of any kind. Usage data stays
-first-party: it is read only by us, for improving the app, and is never
-combined with data from anywhere else. Your data is never sold or shared
-with anyone except as needed to store it (our database and file-storage
-providers).</p>
+<h2>How long it is kept, and deleting it</h2>
+<ul>
+  <li>Your account, receipts and images are kept while your account
+  exists.</li>
+  <li>Usage data is kept for up to 180 days.</li>
+  <li>Export files are deleted from storage 30 days after they are made;
+  you can run an export again at any time.</li>
+  <li><strong>Delete account</strong>, in the iPhone app or on the web,
+  deletes your account and everything in it — every receipt, image, export
+  and usage record — immediately and permanently. It cannot be undone.</li>
+  <li>Copies in Kept’s backups are removed about 30 days after the
+  deletion.</li>
+</ul>
+<p>Tax law may require you to keep your receipts: the Canada Revenue Agency
+generally expects business records to be kept for six years. That is your
+responsibility, not Kept’s. Export is how to keep your own copy; deleting
+your account removes Kept’s copy, not yours.</p>
 
-<h2>Where it lives</h2>
-<p>Receipts and images are stored on servers we operate for this app. Each
-user sees only their own receipts. Receipt images travel directly from your
-phone to storage over encrypted connections.</p>
+<h2>Your rights</h2>
+<ul>
+  <li><strong>Access and correction.</strong> You can see and correct your
+  receipts in the app at any time, and Export gives you a copy of your
+  confirmed receipts, with their images, for any period you choose. For
+  anything else — receipts still waiting to be confirmed, your account
+  details, your usage data — email
+  <a href="mailto:privacy@keptapp.net">privacy@keptapp.net</a>. Requests
+  are answered within 30 days.</li>
+  <li><strong>Withdrawing consent.</strong> Change either choice in the
+  Privacy screen, or delete your account.</li>
+  <li><strong>Complaints.</strong> Write to us first if you like. You can
+  also complain to the
+  <a href="https://www.priv.gc.ca/">Office of the Privacy Commissioner of
+  Canada</a>, and, if you live in Québec, to the
+  <a href="https://www.cai.gouv.qc.ca/">Commission d’accès à l’information
+  du Québec</a>.</li>
+</ul>
 
-<h2>Retention and deletion</h2>
-<p>Receipts are tax records, so they are kept for the retention period tax
-law expects (six years in Canada). Usage and interaction data is not a tax
-record and is kept for a much shorter window — up to 180 days. If you want your account and its data deleted,
-contact us and we will do it, subject to that legal retention where it
-applies; this deletes your receipts, images and usage data together.</p>
+<h2>Security</h2>
+<ul>
+  <li>Every connection to Kept is encrypted.</li>
+  <li>Each person sees only their own receipts; the server checks every
+  request against the account that made it.</li>
+  <li>Receipt images go straight from your device to storage through links
+  that expire within minutes.</li>
+  <li>If a breach of your information creates a real risk of significant
+  harm, we will report it to the regulator and tell the people
+  affected.</li>
+</ul>
 
-<h2>Contact</h2>
-<p>This app is run by 8C9D. Questions or requests:
-<strong>privacy@keptapp.net</strong>.</p>
+<h2>Changes</h2>
+<p>Material changes to this policy are announced in the app.</p>
 
-<footer>Last updated August 28, 2026.</footer>
+<footer>Last updated December 1, 2026. Questions:
+<a href="mailto:privacy@keptapp.net">privacy@keptapp.net</a> ·
+<a href="/support/">Support</a></footer>
 </body>
 </html>

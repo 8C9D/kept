@@ -16,12 +16,18 @@ import type { PostEventsRequest, UserEvent } from "./types.js";
  * 3. No field values, ever - enforced structurally by `UserEvent`
  *    (types.ts) having no key that could carry one, not by this module
  *    remembering not to add one.
+ * 4. Nothing without consent (2026-12-01). Until the signed-in person's
+ *    `usageData` choice is an explicit `true`, there is no queue at all: an
+ *    event is dropped where it is logged, never held for later. Withdrawing
+ *    consent discards whatever was waiting, unsent.
  *
- * Split into a pure queue (`EventQueue`, transport injected) and a thin
- * browser-wiring layer (`attachLifecycleFlush`, `configureEventLogging`,
- * `logEvent`) on purpose: the queue and its batching decisions are exactly
- * the part worth pinning with a test, and a test that needs no DOM is a
- * test that cannot rot when nobody is running it against a real browser.
+ * Split into a pure queue (`EventQueue`, transport injected), a pure
+ * session-and-consent holder (`EventLogger`, transport and lifecycle
+ * injected) and a thin browser-wiring layer (`attachLifecycleFlush`, the
+ * module functions at the bottom) on purpose: the queue's batching and the
+ * logger's consent gate are exactly the parts worth pinning with a test, and
+ * a test that needs no DOM is a test that cannot rot when nobody is running
+ * it against a real browser.
  */
 
 /** The server's own cap, postEventsSchema (http/schemas.ts): 1-50 events
@@ -83,6 +89,15 @@ export class EventQueue {
     if (this.pending.length >= this.flushThreshold) {
       void this.flush();
     }
+  }
+
+  /**
+   * Drop everything waiting, unsent - for a withdrawn consent, where
+   * sending the backlog would record exactly what the person just said not
+   * to record.
+   */
+  discard(): void {
+    this.pending = [];
   }
 
   /**
@@ -159,8 +174,8 @@ interface VisibilityDocumentLike extends ListenerTarget {
  *
  * Returns a teardown that undoes all of it (both listeners, the timer) -
  * for a signed-out session ending before the tab does, so one person's
- * queue is not still wired to `document` after `configureEventLogging`
- * moves on to nobody, or to someone else.
+ * queue is not still wired to `document` after the logger moves on to
+ * nobody, or to someone else.
  */
 export function attachLifecycleFlush(
   queue: EventQueue,
@@ -181,6 +196,120 @@ export function attachLifecycleFlush(
     win.removeEventListener("pagehide", onPageHide);
     queue.stopTimer();
   };
+}
+
+/** What `EventLogger` needs from the outside world, injected for tests. */
+export interface EventLoggerDeps {
+  /** Sends one batch as the given session token. */
+  transport: (token: string, batch: UserEvent[]) => Promise<void>;
+  /** Wires a live queue to the page; returns the teardown. */
+  attach: (queue: EventQueue) => () => void;
+}
+
+/** One session's token, shared by reference with that session's queue, so
+ * a `renew` reaches the queue and a later session never does. */
+interface SessionRef {
+  token: string;
+}
+
+/**
+ * The one active session's events, and the consent gate in front of them
+ * (rule 4). A queue exists only while there is a session AND that person's
+ * usage-data choice is `true`; in every other state `log` drops the event.
+ *
+ * Three ways things move, kept apart because they mean different things for
+ * consent:
+ * - `begin` - a different session, or none. The old queue is flushed as the
+ *   old session (its events were consented to, and the `sign_out` row is
+ *   usually among them), and consent resets to "not given": the next
+ *   person's choice is unknown until their GET /api/me answers.
+ * - `renew` - the same person, a fresh token (App.tsx's expiry banner).
+ *   Consent and the queue carry over; the next flush sends the new token.
+ * - `setUsageDataAllowed` - the person's own choice, loaded or changed.
+ *   Withdrawing it discards the queue unsent.
+ */
+export class EventLogger {
+  /** The token `begin` was called with - the session's identity, which a
+   * `renew` does not change. `undefined` until the first `begin`. */
+  private sessionStart: string | null | undefined = undefined;
+  private session: SessionRef | null = null;
+  private allowed = false;
+  private queue: EventQueue | null = null;
+  private detach: (() => void) | null = null;
+
+  constructor(private readonly deps: EventLoggerDeps) {}
+
+  /** Idempotent for the session already begun, so a render-time effect can
+   * call it freely beside the explicit sign-out call. */
+  begin(token: string | null): void {
+    if (token === this.sessionStart) {
+      return;
+    }
+    this.sessionStart = token;
+    this.allowed = false;
+    this.endQueue("flush");
+    this.session = token === null ? null : { token };
+  }
+
+  renew(token: string): void {
+    if (this.session !== null) {
+      this.session.token = token;
+    }
+  }
+
+  setUsageDataAllowed(allowed: boolean): void {
+    if (allowed === this.allowed) {
+      return;
+    }
+    this.allowed = allowed;
+    if (allowed) {
+      this.startQueue();
+    } else {
+      this.endQueue("discard");
+    }
+  }
+
+  /** A no-op unless a queue exists: no session, or no consent. */
+  log(event: UserEvent): void {
+    this.queue?.enqueue(event);
+  }
+
+  /** Whether events are being recorded right now. Test-only surface. */
+  get recording(): boolean {
+    return this.queue !== null;
+  }
+
+  /** Events waiting to be sent. Test-only surface. */
+  get pending(): number {
+    return this.queue?.size ?? 0;
+  }
+
+  private startQueue(): void {
+    const session = this.session;
+    if (this.queue !== null || session === null) {
+      return;
+    }
+    const queue = new EventQueue((batch) =>
+      this.deps.transport(session.token, batch),
+    );
+    this.queue = queue;
+    this.detach = this.deps.attach(queue);
+  }
+
+  private endQueue(pending: "flush" | "discard"): void {
+    const queue = this.queue;
+    this.detach?.();
+    this.detach = null;
+    this.queue = null;
+    if (queue === null) {
+      return;
+    }
+    if (pending === "flush") {
+      void queue.flush();
+    } else {
+      queue.discard();
+    }
+  }
 }
 
 /**
@@ -213,60 +342,52 @@ async function postEvents(token: string, events: UserEvent[]): Promise<void> {
  */
 const APP_VERSION = __APP_VERSION__;
 
-let activeQueue: EventQueue | null = null;
-let detachLifecycle: (() => void) | null = null;
-/** `undefined` means "never configured" - distinct from `null` ("configured
- * for signed-out"), so the very first call after a page load always runs
- * the (idempotent) setup, even though `null` is also `token`'s initial
- * App.tsx state. */
-let configuredToken: string | null | undefined;
+/** The page's one logger. `attach` reaches the real document and window. */
+const logger = new EventLogger({
+  transport: postEvents,
+  attach: (queue) => attachLifecycleFlush(queue),
+});
 
 /**
- * (Re)point the module's one active queue at a session. Called from
- * App.tsx whenever `token` changes - on sign-in, on sign-out, and once on
- * mount for a session restored from storage - and idempotent, so calling it
- * again with the token it is already configured for is a cheap no-op
- * rather than a state a caller has to avoid re-triggering.
- *
- * The outgoing queue is flushed (fire-and-forget) before it is torn down,
- * so an event enqueued moments before a sign-out - the `sign_out` row
- * itself, most often - still goes out rather than being dropped by the
- * teardown that follows it.
+ * Point logging at a session, or at none. Called from App.tsx on sign-out
+ * and from an effect on the session token (which covers a sign-in and a
+ * session restored from storage); idempotent for the session already
+ * begun. Recording stays off until `setUsageDataAllowed(true)`.
  */
-export function configureEventLogging(token: string | null): void {
-  if (token === configuredToken) {
-    return;
-  }
-  configuredToken = token;
-  if (activeQueue !== null) {
-    void activeQueue.flush();
-  }
-  detachLifecycle?.();
-  detachLifecycle = null;
-  activeQueue = null;
-  if (token === null) {
-    return;
-  }
-  const queue = new EventQueue((batch) => postEvents(token, batch));
-  activeQueue = queue;
-  detachLifecycle = attachLifecycleFlush(queue);
+export function beginEventSession(token: string | null): void {
+  logger.begin(token);
+}
+
+/** The same session with a fresh token (the expiry banner's re-sign-in). */
+export function renewEventSession(token: string): void {
+  logger.renew(token);
 }
 
 /**
- * Enqueue one behavioural event. `occurredAt`, `client` and `appVersion`
+ * The signed-in person's usage-data choice: `true` only for an explicit
+ * allow loaded from, or saved to, the server. Anything else - declined,
+ * never asked, not loaded yet - is `false`, and nothing is recorded.
+ */
+export function setUsageDataAllowed(allowed: boolean): void {
+  logger.setUsageDataAllowed(allowed);
+}
+
+/**
+ * Record one behavioural event. `occurredAt`, `client` and `appVersion`
  * are filled in here so no call site has to know the wire format or repeat
  * it - callers name the action and whatever field-scoped detail applies.
- * A no-op before the first `configureEventLogging` call or while signed
- * out: there is no session to attribute the event to, and rule 1 makes
- * "silently drop it" the correct behaviour rather than an error to handle.
+ * A no-op while signed out, and while the person has not allowed usage
+ * data: rule 1 makes "silently drop it" the correct behaviour rather than
+ * an error to handle, and rule 4 makes it the only one.
  */
 export function logEvent(
   event: Omit<UserEvent, "occurredAt" | "client" | "appVersion">,
 ): void {
-  activeQueue?.enqueue({
+  logger.log({
     ...event,
     occurredAt: new Date().toISOString(),
     client: "web",
     appVersion: APP_VERSION,
   });
 }
+

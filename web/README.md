@@ -24,14 +24,33 @@ The dev build signs in by pasting the token; the production bundle carries
 Sign in with Apple and none of the dev affordance (asserted against the
 built bundle at the gate, wave-6 style).
 
-## The static page that already ships
+## The static pages
 
-`public/privacy/index.html` is the privacy policy the App Store record
-requires, served at `/privacy` in dev and copied verbatim into `dist/privacy/`
-by the build. Its contents mirror the published App Store privacy label - if
-the label ever changes, this page changes in the same commit. The contact
-address is `privacy@keptapp.net`, forwarded to the owner's inbox by Cloudflare
-Email Routing on the zone.
+Two standalone pages ship beside the app, each copied verbatim from
+`public/` into `dist/` by the build and served by Pages as a static asset,
+ahead of the single-page fallback:
+
+- `public/privacy/index.html`, at `/privacy/` - the privacy policy the App
+  Store record requires. Its contents mirror the published App Store privacy
+  label and `ios/Kept/PrivacyInfo.xcprivacy` - if either ever changes, this
+  page changes in the same commit. Rewritten 2026-12-01 for the public
+  listing, the Anthropic consent and immediate deletion.
+- `public/support/index.html`, at `/support/` (2026-12-01) - the App Store
+  support URL: how to get help, what to include, export and deletion.
+
+Both name `privacy@keptapp.net`, forwarded to the owner's inbox by Cloudflare
+Email Routing on the zone. The app links both from the sign-in screen, the
+footer and the Privacy screen, and the policy from the privacy-choices
+dialog.
+
+⚠ The web client answers 200 for every path, so a 200 at `/support/` proves
+nothing on its own: check that the body is the support page (its `<title>`
+is `Kept Receipts — Support`), not the app shell. `npx wrangler pages dev
+dist` reproduces Pages' routing locally (`/support/` the page, `/support` a
+308 to it, an unknown path the app). Vite's dev server does not: it answers
+`/privacy/` and `/support/` with the app, so in dev open
+`/privacy/index.html` and `/support/index.html`, and the app's own links to
+them land on the app.
 
 ## Putting it on keptapp.net (the owner's, in this order)
 
