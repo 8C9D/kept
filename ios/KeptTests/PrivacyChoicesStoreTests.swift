@@ -238,6 +238,97 @@ final class PrivacyChoicesStoreTests: XCTestCase {
         XCTAssertTrue(api.updatePrivacyChoicesCalls.isEmpty)
     }
 
+    // MARK: - The stale failure (review finding, 2026-12-01)
+
+    /// Sets up the trap: a failed Continue on an unanswered account.
+    /// Returns what Continue said.
+    @discardableResult
+    private func failASave() async -> Bool {
+        api.fetchProfileHandler = { self.profile(aiParse: nil, usageData: nil) }
+        await store.refresh()
+        api.updatePrivacyChoicesHandler = { _, _ in throw APIError.network(URLError(.timedOut)) }
+        let finished = await store.submitChoices(aiParse: true, usageData: true)
+        XCTAssertNotNil(store.saveFailure, "precondition: the save failed")
+        return finished
+    }
+
+    /// A re-read that brings answers back is the server's word, and an
+    /// older "wasn't saved" no longer describes anything.
+    func testASuccessfulReReadClearsAnOldFailure() async {
+        await failASave()
+
+        api.fetchProfileHandler = { self.profile(aiParse: true, usageData: true) }
+        await store.refresh()
+
+        XCTAssertNil(store.saveFailure)
+        XCTAssertFalse(store.canRetrySave)
+    }
+
+    /// A save with nothing in it is still a new attempt.
+    func testASaveWithNothingInItClearsAnOldFailure() async {
+        await failASave()
+
+        _ = await store.save(aiParse: nil, usageData: nil)
+
+        XCTAssertNil(store.saveFailure)
+    }
+
+    /// The trap itself: the save failed, the answers then arrived anyway
+    /// (the server had them, or the web set them), and Try again has
+    /// nothing to send. The screen is done; it must not wait on a save that
+    /// will never run.
+    func testTryAgainFinishesWhenTheServerAlreadyHoldsTheAnswers() async {
+        await failASave()
+        api.fetchProfileHandler = { self.profile(aiParse: true, usageData: true) }
+        await store.refresh()
+        let patchesSoFar = api.updatePrivacyChoicesCalls.count
+
+        let finished = await store.submitChoices(aiParse: true, usageData: true)
+
+        XCTAssertTrue(finished)
+        XCTAssertEqual(api.updatePrivacyChoicesCalls.count, patchesSoFar, "nothing was left to send")
+        XCTAssertNil(store.saveFailure)
+    }
+
+    /// The same, without the re-read in between: a failure still standing
+    /// when nothing is left to send is cleared, not left to block.
+    func testNothingLeftToSendFinishesEvenWithAFailureShowing() async {
+        api.fetchProfileHandler = { self.profile(aiParse: false, usageData: true) }
+        await store.refresh()
+        api.updatePrivacyChoicesHandler = { _, _ in throw APIError.network(URLError(.timedOut)) }
+        _ = await store.save(aiParse: true, usageData: nil)
+        XCTAssertNotNil(store.saveFailure)
+
+        let finished = await store.submitChoices(aiParse: false, usageData: true)
+
+        XCTAssertTrue(finished)
+        XCTAssertNil(store.saveFailure)
+    }
+
+    /// Continue sends only what differs from what the server holds, and
+    /// finishes on the server's confirmation.
+    func testContinueSendsOnlyTheChangedAnswerAndFinishesOnConfirmation() async {
+        api.fetchProfileHandler = { self.profile(aiParse: true, usageData: nil) }
+        await store.refresh()
+        api.updatePrivacyChoicesHandler = { aiParse, usageData in
+            self.profile(aiParse: aiParse ?? true, usageData: usageData)
+        }
+
+        let finished = await store.submitChoices(aiParse: true, usageData: false)
+
+        XCTAssertTrue(finished)
+        XCTAssertEqual(api.updatePrivacyChoicesCalls.count, 1)
+        XCTAssertNil(api.updatePrivacyChoicesCalls.first?.aiParseAllowed, "the answer already held was re-sent")
+        XCTAssertEqual(api.updatePrivacyChoicesCalls.first?.usageDataAllowed, false)
+    }
+
+    func testContinueDoesNotFinishWhenTheSaveFails() async {
+        let finished = await failASave()
+
+        XCTAssertFalse(finished)
+        XCTAssertTrue(store.needsChoices)
+    }
+
     /// A re-read sent before a save can answer after it; it must not put
     /// the old answer back.
     func testAReReadOverlappingASaveCannotUndoIt() async {

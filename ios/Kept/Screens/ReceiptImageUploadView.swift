@@ -30,19 +30,13 @@ struct ReceiptImageUploadView: View {
         }
     }
 
-    private enum Stage {
+    private enum Stage: ScanningFlowStage {
         case scanning
         case working
-        /// The camera is off for Kept (2026-12-01, checklist 1.5): the
-        /// scanner is never presented, and this says why.
-        case cameraBlocked(String)
-        /// The scanner itself failed before any page existed (2026-12-01).
-        case scannerFailed(String)
-
-        /// The scanner if the camera can be used, or the reason it cannot.
-        static func scanningIfCameraAllowed() -> Stage {
-            CameraPermission.currentBlockedMessage.map(Stage.cameraBlocked) ?? .scanning
-        }
+        /// The camera is off for Kept, or the scanner failed before any
+        /// page existed (2026-12-01, checklist 1.5): something stands in
+        /// for it and says why.
+        case unavailable(ScannerUnavailable)
     }
 
     @StateObject private var uploadModel: ReceiptImageUploadModel
@@ -92,11 +86,8 @@ struct ReceiptImageUploadView: View {
                             onFinished(false)
                         case .failed(let error):
                             // Shown rather than closed silently
-                            // (2026-12-01): the camera screen when the
-                            // camera has been turned off, the scanner's
-                            // own words otherwise.
-                            stage = CameraPermission.currentBlockedMessage.map(Stage.cameraBlocked)
-                                ?? .scannerFailed(error.localizedDescription)
+                            // (2026-12-01).
+                            stage = .afterScannerFailure(error)
                         case .encoding:
                             stage = .working
                         case .scanned(let scan):
@@ -115,15 +106,11 @@ struct ReceiptImageUploadView: View {
                     .ignoresSafeArea()
                 case .working:
                     workingBody
-                case .cameraBlocked(let message):
-                    // Nothing was scanned, so nothing to reload.
-                    CameraBlockedView(message: message) {
-                        onFinished(false)
-                    }
-                case .scannerFailed(let message):
-                    ScanFailedView(title: mode.failureTitle, message: message) {
+                case .unavailable(let reason):
+                    ScannerUnavailableView(reason: reason, failureTitle: mode.failureTitle) {
                         stage = .scanningIfCameraAllowed()
                     } onCancel: {
+                        // Nothing was scanned, so nothing to reload.
                         onFinished(false)
                     }
                 }

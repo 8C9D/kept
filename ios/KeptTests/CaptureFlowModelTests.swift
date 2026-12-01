@@ -815,6 +815,45 @@ final class CaptureFlowSecondOpinionTests: XCTestCase {
         XCTAssertTrue(confirm.serverAmountAlternatives.isEmpty)
     }
 
+    /// A consent refusal from the server means the phone's yes is stale -
+    /// withdrawn on the web - so the choices are re-read at once and the
+    /// gate closes before the next scan; the error still goes back to the
+    /// model, which says nothing.
+    func testAConsentRefusalRereadsThePrivacyChoices() async throws {
+        let api = StubKeptAPI()
+        api.fetchProfileHandler = { Fixtures.profile(privacy: PrivacyChoices(aiParse: true, usageData: false)) }
+        let privacy = PrivacyChoicesStore(api: api, eventLogger: EventLogger(api: api))
+        await privacy.refresh()
+        XCTAssertTrue(privacy.aiParseAllowed)
+
+        api.parseReceiptTextHandler = { _, _ in throw ServerParseError.consentRequired }
+        api.fetchProfileHandler = { Fixtures.profile(privacy: PrivacyChoices(aiParse: false, usageData: false)) }
+        let parse = CaptureFlowView.secondOpinion(api: api, privacy: privacy)
+
+        do {
+            _ = try await parse("TOTAL 17.50", Self.captureInstant)
+            XCTFail("the refusal must still reach the model")
+        } catch let error as ServerParseError {
+            XCTAssertEqual(error, .consentRequired)
+        }
+        XCTAssertEqual(api.fetchProfileCalls, 2, "the choices were not re-read")
+        XCTAssertFalse(privacy.aiParseAllowed, "the withdrawal did not close the gate")
+    }
+
+    /// Any other failure is just no suggestion: nothing to re-read.
+    func testAnOrdinaryParseFailureDoesNotRereadTheChoices() async {
+        let api = StubKeptAPI()
+        api.fetchProfileHandler = { Fixtures.profile(privacy: PrivacyChoices(aiParse: true, usageData: false)) }
+        let privacy = PrivacyChoicesStore(api: api, eventLogger: EventLogger(api: api))
+        await privacy.refresh()
+        api.parseReceiptTextHandler = { _, _ in throw ServerParseError.unavailable }
+        let parse = CaptureFlowView.secondOpinion(api: api, privacy: privacy)
+
+        _ = try? await parse("TOTAL 17.50", Self.captureInstant)
+
+        XCTAssertEqual(api.fetchProfileCalls, 1)
+    }
+
     /// The vendor heuristic's known-vendor pass runs on the capture path
     /// with the person's own cached list, so the screen opens with the
     /// right name before any network answers.

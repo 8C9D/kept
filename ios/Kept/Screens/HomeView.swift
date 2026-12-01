@@ -137,7 +137,8 @@ struct HomeView: View {
                 showSettings: $showPrivacySettings,
                 showChoices: $showPrivacyChoices,
                 rootIsVisible: $rootIsVisible,
-                shouldPresentChoices: shouldPresentPrivacyChoices
+                shouldPresentChoices: shouldPresentPrivacyChoices,
+                onSignOut: { session.signOut() }
             ))
             .navigationTitle("Kept")
             .searchable(
@@ -414,7 +415,7 @@ struct HomeView: View {
                 // Immediate and complete is what DELETE /api/me does (the
                 // 2026-12-01 decision), and the one copy it does not reach,
                 // the backups, is stated rather than hidden.
-                Text("Your Kept account and every receipt in it, images included, are deleted immediately and completely. This cannot be undone. Backup copies are removed after 30 days. To keep a copy, use More, then Export, first.")
+                Text("Your Kept account and every receipt in it, images included, are deleted immediately and completely. This cannot be undone. Copies in backups are deleted within about 30 days. To keep a copy, use More, then Export, first.")
             }
             .alert(
                 session.accountDeletion.alertTitle,
@@ -934,6 +935,8 @@ private struct PrivacyScreens: ViewModifier {
     @Binding var rootIsVisible: Bool
     /// `HomeView.shouldPresentPrivacyChoices`, re-read on every render.
     let shouldPresentChoices: Bool
+    /// The menu's Sign out, for the choices screen's own copy of it.
+    let onSignOut: () -> Void
 
     /// How long Home has to have been idle before the cover opens on its
     /// own. Long enough for a capture cover's dismissal to finish: UIKit
@@ -948,12 +951,17 @@ private struct PrivacyScreens: ViewModifier {
             .navigationDestination(isPresented: $showSettings) {
                 PrivacySettingsView(store: privacy)
             }
-            // No way out but an answer the server confirms: Capture and
-            // Import wait on it.
+            // No way out but an answer the server confirms, or signing out:
+            // Capture and Import wait on it.
             .fullScreenCover(isPresented: $showChoices) {
-                PrivacyChoicesView(store: privacy) {
-                    showChoices = false
-                }
+                PrivacyChoicesView(
+                    store: privacy,
+                    onSignOut: {
+                        showChoices = false
+                        onSignOut()
+                    },
+                    onFinished: { showChoices = false }
+                )
                 .interactiveDismissDisabled()
             }
             // Restarted whenever the answer changes, so anything opening in

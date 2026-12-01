@@ -11,20 +11,13 @@ import SwiftUI
 ///   at once; the stack is worked down through the confirm queue
 ///   afterwards (spec §6A).
 struct CaptureFlowView: View {
-    private enum Stage {
+    private enum Stage: ScanningFlowStage {
         case scanning
         case handlingPages
-        /// The camera is off for Kept (2026-12-01): the scanner is never
-        /// presented, and this says why.
-        case cameraBlocked(String)
-        /// The scanner itself failed before any page existed (2026-12-01).
-        case scannerFailed(String)
-
-        /// The scanner if the camera can be used, or the reason it cannot.
-        /// Read every time the scanner would go up, Scan again included.
-        static func scanningIfCameraAllowed() -> Stage {
-            CameraPermission.currentBlockedMessage.map(Stage.cameraBlocked) ?? .scanning
-        }
+        /// The camera is off for Kept, or the scanner failed before any
+        /// page existed (2026-12-01): something stands in for it and says
+        /// why.
+        case unavailable(ScannerUnavailable)
     }
 
     @StateObject private var captureModel: CaptureFlowModel
@@ -58,10 +51,7 @@ struct CaptureFlowView: View {
             // The server's second opinion (2026-09-01). Everything about
             // the screen still works with this returning nothing, forever:
             // see CaptureFlowModel.requestSecondOpinion.
-            remoteParse: { ocrRawText, capturedAt in
-                let result = try await api.parseReceiptText(ocrRawText: ocrRawText, capturedAt: capturedAt)
-                return result.suggestions.asReceiptSuggestions
-            },
+            remoteParse: Self.secondOpinion(api: api, privacy: privacy),
             // Only on the person's confirmed yes (2026-12-01): this is the
             // call that sends receipt text on to Anthropic.
             allowsRemoteParse: { [weak privacy] in privacy?.aiParseAllowed ?? false }
@@ -69,6 +59,24 @@ struct CaptureFlowView: View {
         self.options = options
         self.eventLogger = eventLogger
         self.onFinished = onFinished
+    }
+
+    /// The second opinion as the model calls it. A 409
+    /// `ai_consent_required` means the server holds a no this phone did not
+    /// know about - withdrawn on the web since the last read - so the
+    /// choices are re-read at once (2026-12-01) and the next scan does not
+    /// ask again. The error still goes back to the model, which says
+    /// nothing about it.
+    static func secondOpinion(api: any KeptAPI, privacy: PrivacyChoicesStore) -> CaptureFlowModel.RemoteParse {
+        { ocrRawText, capturedAt in
+            do {
+                let result = try await api.parseReceiptText(ocrRawText: ocrRawText, capturedAt: capturedAt)
+                return result.suggestions.asReceiptSuggestions
+            } catch ServerParseError.consentRequired {
+                await privacy.refresh()
+                throw ServerParseError.consentRequired
+            }
+        }
     }
 
     var body: some View {
@@ -80,17 +88,13 @@ struct CaptureFlowView: View {
                     eventLogger.log(.captureCancelled)
                     onFinished(false)
                 case .failed(let error):
-                    // Shown, not swallowed (2026-12-01, checklist 1.5):
-                    // leaving quietly made Capture look broken, with no
-                    // hint why. A camera turned off since the check above
-                    // gets the Settings screen; anything else is the
-                    // scanner's own words and Scan again.
+                    // Shown, not swallowed (2026-12-01, checklist 1.5;
+                    // `ScannerUnavailable.afterFailure`).
                     // Not `.captureCancelled` - the person did not choose
                     // this - but the vocabulary has no third outcome for
                     // "the scanner itself errored", and losing that
                     // distinction in telemetry is the accepted trade.
-                    stage = CameraPermission.currentBlockedMessage.map(Stage.cameraBlocked)
-                        ?? .scannerFailed(error.localizedDescription)
+                    stage = .afterScannerFailure(error)
                 case .encoding:
                     // Off the scanner straight away: "Reading receipt…"
                     // covers the encode as well as the read, and a tap on
@@ -111,16 +115,11 @@ struct CaptureFlowView: View {
         case .handlingPages:
             pagesBody
 
-        case .cameraBlocked(let message):
-            // Nothing was scanned, so Home has nothing to refresh.
-            CameraBlockedView(message: message) {
-                onFinished(false)
-            }
-
-        case .scannerFailed(let message):
-            ScanFailedView(title: "The scanner stopped", message: message) {
+        case .unavailable(let reason):
+            ScannerUnavailableView(reason: reason, failureTitle: "The scanner stopped") {
                 stage = .scanningIfCameraAllowed()
             } onCancel: {
+                // Nothing was scanned, so Home has nothing to refresh.
                 onFinished(false)
             }
         }

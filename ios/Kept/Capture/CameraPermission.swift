@@ -62,6 +62,67 @@ enum CameraPermission: Equatable {
     }
 }
 
+/// Why a scanning flow is showing something other than the scanner
+/// (2026-12-01): the camera is off for Kept, or the scanner itself failed
+/// before any page existed. Shared by Capture and Add a page / Replace
+/// image, which both scan.
+enum ScannerUnavailable: Equatable {
+    case cameraBlocked(String)
+    case failed(String)
+
+    /// Before presenting the scanner: the camera's reason not to, or nil
+    /// to go ahead.
+    static func beforeScanning() -> ScannerUnavailable? {
+        CameraPermission.currentBlockedMessage.map(ScannerUnavailable.cameraBlocked)
+    }
+
+    /// After the scanner failed: the camera screen when the camera has been
+    /// turned off - the likeliest cause - and the scanner's own words
+    /// otherwise. Shown, never swallowed: leaving quietly made the button
+    /// look broken.
+    static func afterFailure(_ error: Error) -> ScannerUnavailable {
+        beforeScanning() ?? .failed(error.localizedDescription)
+    }
+}
+
+/// The stage of a flow that starts by scanning. Each flow has its own
+/// stages after the scan; these two it shares, and with them the rule for
+/// which comes first.
+protocol ScanningFlowStage {
+    static var scanning: Self { get }
+    static func unavailable(_ reason: ScannerUnavailable) -> Self
+}
+
+extension ScanningFlowStage {
+    /// The scanner if the camera can be used, or the reason it cannot. Read
+    /// every time the scanner would go up, Scan again included.
+    static func scanningIfCameraAllowed() -> Self {
+        ScannerUnavailable.beforeScanning().map(Self.unavailable) ?? Self.scanning
+    }
+
+    static func afterScannerFailure(_ error: Error) -> Self {
+        Self.unavailable(.afterFailure(error))
+    }
+}
+
+/// What stands in for the scanner, for either reason.
+struct ScannerUnavailableView: View {
+    let reason: ScannerUnavailable
+    /// The flow's own words for "it failed".
+    let failureTitle: String
+    let onScanAgain: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        switch reason {
+        case .cameraBlocked(let message):
+            CameraBlockedView(message: message, onCancel: onCancel)
+        case .failed(let message):
+            ScanFailedView(title: failureTitle, message: message, onScanAgain: onScanAgain, onCancel: onCancel)
+        }
+    }
+}
+
 /// What Capture and Add a page show instead of the scanner when the camera
 /// is off for Kept: the reason, a way to Settings, and a way back.
 struct CameraBlockedView: View {

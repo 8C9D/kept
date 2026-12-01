@@ -14,6 +14,8 @@ struct RootView: View {
         #if DEBUG
         if KeyboardExitUITestHarness.isRequested {
             KeyboardExitUITestHarness(api: api, eventLogger: eventLogger)
+        } else if PrivacyChoicesUITestHarness.isRequested {
+            PrivacyChoicesUITestHarness(api: api, eventLogger: eventLogger)
         } else {
             signedInOrOut
         }

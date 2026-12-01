@@ -251,7 +251,7 @@ final class ScreenRenderingTests: XCTestCase {
         XCTAssertTrue(store.needsChoices)
 
         let image = try await render(
-            PrivacyChoicesView(store: store, onFinished: {})
+            PrivacyChoicesView(store: store, onSignOut: {}, onFinished: {})
                 .frame(width: Self.phoneSize.width, height: Self.phoneSize.height),
             named: "privacy-choices"
         )

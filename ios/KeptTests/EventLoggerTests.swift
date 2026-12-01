@@ -267,6 +267,36 @@ final class EventLoggerTests: XCTestCase {
         XCTAssertEqual(api.postEventsCalls.count, 1, "the withdrawn batch was retried")
     }
 
+    /// Account A's batch is out when A signs out and B, who has also said
+    /// yes, signs in: the gate is open again by the time A's batch comes
+    /// back unsent. It must not be put back, or it would be posted with B's
+    /// token (review finding, 2026-12-01).
+    func testABatchFromTheLastAccountIsNotRequeuedUnderTheNext() async {
+        let gate = Gate()
+        api.postEventsHandler = { _ in
+            await gate.wait()
+            throw APIError.network(URLError(.notConnectedToInternet))
+        }
+        let logger = makeLogger(flushThreshold: 1000)
+        logger.log(.receiptViewed)
+
+        let flushing = Task { await logger.flush() }
+        while !(await gate.hasWaiters) {
+            await Task.yield()
+        }
+        logger.setRecordingAllowed(false) // A signs out
+        logger.setRecordingAllowed(true) // B signs in, and has said yes
+        await gate.open()
+        await flushing.value
+
+        api.postEventsHandler = { _ in }
+        logger.log(.captureStarted) // B's own event
+        await logger.flush()
+
+        let sent = api.postEventsCalls.dropFirst().flatMap(\.events).map(\.action)
+        XCTAssertEqual(sent, [.captureStarted], "account A's event went out under account B")
+    }
+
     // MARK: - The privacy rule, pinned in the wire body
 
     /// The structural half: PendingEvent, the queue's internal

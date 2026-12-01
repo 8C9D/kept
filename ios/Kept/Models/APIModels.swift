@@ -322,7 +322,8 @@ enum ServerParseError: Error, Equatable {
     /// Anthropic, so it sent nothing. The client checks the same choice
     /// before calling and should never meet this; when it does (a choice
     /// withdrawn on the web since this phone last asked), it is no
-    /// suggestion, said nowhere.
+    /// suggestion, said nowhere, and the phone re-reads the choices
+    /// (`CaptureFlowView.secondOpinion`).
     case consentRequired
 }
 
@@ -334,7 +335,9 @@ extension ServerParseError: LocalizedError {
         case .failed:
             return "The server could not read this receipt."
         case .consentRequired:
-            return "Suggestions from Anthropic's AI are turned off for your account."
+            // No text: nothing ever shows this one. The answer to it is a
+            // re-read of the choices, not a sentence.
+            return nil
         }
     }
 }
@@ -586,10 +589,9 @@ struct Profile: Decodable, Equatable {
 /// account starts.
 ///
 /// - `aiParse`: may the server send this person's receipt text and capture
-///   date to Anthropic for vendor, payment method and date suggestions -
-///   and a PDF receipt's amounts, which nothing else reads from its text
-///   (App Review Guideline 5.1.2(i): permission before personal data
-///   reaches a third-party AI).
+///   date to Anthropic for suggested receipt details - vendor, payment
+///   method, date and amounts (App Review Guideline 5.1.2(i): permission
+///   before personal data reaches a third-party AI).
 /// - `usageData`: may the app record which screens and fields they use
 ///   (`POST /api/events`; Guideline 5.1.1(ii)).
 ///
