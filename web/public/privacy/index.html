@@ -85,7 +85,10 @@ kept in your browser’s local storage until you sign out or it expires after
   export.</strong> This is what your account, your receipts and their images
   are for.</li>
   <li><strong>To suggest receipt details, only if you allow it</strong> —
-  see Anthropic, below.</li>
+  see Anthropic, below. While it is allowed, the text of receipts you have
+  already confirmed is sent too, and the suggestions for those are used
+  only to measure how accurate the suggestions are; they are not shown to
+  you.</li>
   <li><strong>To improve the app, only if you allow usage data</strong> —
   for example, to see whether a suggested amount usually needs correcting.
   Usage data is read only by the operator and is never combined with data
@@ -101,7 +104,8 @@ each only what that job needs:</p>
   <li><strong>Neon</strong> — the Postgres database that holds your account
   and your receipts, hosted on AWS in US East (Ohio), United States.</li>
   <li><strong>Cloudflare</strong> — R2 object storage for receipt images,
-  PDFs and export files, in its Eastern North America region. Cloudflare
+  PDFs and export files, in its Eastern North America region, and for
+  Kept’s backups. Cloudflare
   also runs the network in front of Kept: every connection to keptapp.net
   and api.keptapp.net passes through it, including your IP address, so
   that the service can be delivered and protected. It also serves the web
@@ -109,15 +113,17 @@ each only what that job needs:</p>
   <li><strong>A cloud virtual machine in the United States</strong> runs
   Kept’s application server.</li>
   <li><strong>Anthropic</strong> (United States), <strong>only if you allow
-  it in the app.</strong> Kept sends Anthropic the text read from a receipt
-  and the date you captured or uploaded it. Kept adds nothing that
-  identifies your account, but the text can include whatever is printed on
-  the receipt. Anthropic’s Claude AI model reads that text and suggests the
-  vendor, the payment method and the purchase date; for a receipt that came
-  from a PDF, it also suggests the amounts. Every suggestion is shown to you
-  to confirm, and nothing is saved until you do. Your receipt images and
-  anything you type are never sent. How Anthropic handles the text is
-  governed by
+  it in the app.</strong> To suggest receipt details — the vendor, payment
+  method, date and amounts — Kept sends the text read from your receipt and
+  the date you captured or uploaded it to Anthropic, whose Claude AI model
+  makes the suggestions. Kept adds
+  nothing that identifies your account, but the text can include whatever is
+  printed on the receipt. Every suggestion is shown to you to confirm, and
+  nothing is saved until you do. While AI suggestions are on, Kept also
+  sends the text of receipts you have already confirmed; the suggestions for
+  those are not shown to you, and are used only to measure how accurate the
+  suggestions are. Your receipt images and anything you type are never
+  sent. How Anthropic handles the text is governed by
   <a href="https://www.anthropic.com/legal/privacy">Anthropic’s privacy
   policy</a>.</li>
   <li><strong>Apple</strong> — Sign in with Apple, which confirms who you
@@ -130,7 +136,9 @@ companies.</p>
 <p>Kept’s servers and service providers are in the United States, so your
 information is stored and processed outside Canada (and outside Québec).
 While it is there, it is subject to United States law and may be accessible
-to courts, law enforcement and national security authorities there.</p>
+to courts, law enforcement and national security authorities there.
+Backups are kept in Cloudflare R2 and on the operator’s own computer in
+Canada.</p>
 
 <h2>Your choices</h2>
 <p>Kept asks you two questions when you sign in, with nothing preselected:
@@ -141,24 +149,31 @@ everywhere.</p>
 <ul>
   <li>Turning AI suggestions off stops any more receipt text being sent to
   Anthropic. Suggestions already made stay with their receipts until you
-  delete the receipt or your account.</li>
+  delete your account.</li>
   <li>Turning usage data off stops any more being recorded. What was
-  already recorded is kept for up to 180 days, or until you delete your
-  account.</li>
+  already recorded is deleted from the live database after 180 days, or
+  when you delete your account.</li>
 </ul>
 
 <h2>How long it is kept, and deleting it</h2>
 <ul>
   <li>Your account, receipts and images are kept while your account
   exists.</li>
-  <li>Usage data is kept for up to 180 days.</li>
+  <li>Deleting a receipt hides it everywhere in Kept. The receipt, its
+  images and its text stay in your account, out of sight, and are removed
+  for good when you delete your account.</li>
+  <li>Usage data is deleted from the live database after 180 days.</li>
   <li>Export files are deleted from storage 30 days after they are made;
   you can run an export again at any time.</li>
   <li><strong>Delete account</strong>, in the iPhone app or on the web,
-  deletes your account and everything in it — every receipt, image, export
-  and usage record — immediately and permanently. It cannot be undone.</li>
-  <li>Copies in Kept’s backups are removed about 30 days after the
-  deletion.</li>
+  deletes your account and everything in it — every receipt (including
+  ones you deleted), image, export and usage record — immediately and
+  permanently. It cannot be undone.</li>
+  <li><strong>Backups.</strong> Kept backs up its database and receipt
+  images every night, only to recover from loss; backups are not used for
+  anything else. Because they are kept, copies of usage data can remain in
+  them after 180 days. When you delete your account, copies in backups are
+  deleted within about 30 days.</li>
 </ul>
 <p>Tax law may require you to keep your receipts: the Canada Revenue Agency
 generally expects business records to be kept for six years. That is your
