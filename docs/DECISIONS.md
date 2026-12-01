@@ -4,6 +4,18 @@ Append-only.
 One dated entry per decision: what was decided, what was rejected, and why.
 Ordered newest-first by decision date: a new entry is inserted at the top, never at the bottom, and a late-reconstructed entry files under the date the decision was made, not the date it was written.
 
+## 2026-12-01 - Kept goes to the App Store as a public listing, with AI consent, a usage-data opt-out and an honest deletion promise
+
+*Decided by the owner on 2026-12-01, after the release checklist (`docs/Release-Checklist.md`) and research into Apple's current rules surfaced four questions. Decided, not built: each is a Phase 1 item of that checklist.*
+
+**Decided: a public App Store listing, not unlisted.** Reverses the 2026-08-22 ruling ("unlisted, not paid"). The August unlisted request was filed before approval; Apple's unlisted page says such requests are declined, but an approval that acted on it would be permanent for this app record, so the resubmission's Review Notes say public distribution is intended and the earlier request is withdrawn. Consequences accepted with it: §10B's threat model was ranked against "three users, an unlisted link, no public discovery", and a stranger can now find the app and sign up, so the release's security pass re-ranks findings against public discovery; upload size, the parse sweep's per-receipt cost and the single small origin are now exposed to strangers, and each gets a decision in the checklist (1.10, 3.7.3, 3.7.4).
+
+**Decided: explicit in-app consent before any receipt text goes to Anthropic.** App Review Guideline 5.1.2(i) (November 2025) requires disclosing that personal data goes to a third-party AI, naming it, and getting permission first; a privacy-policy mention is not enough. A consent step in the app, a per-user flag on the server, and a parse sweep that skips anyone who has not consented. Declining costs vendor and payment suggestions, never amounts, which stay heuristic-only. Rejected: removing the sweep (loses the suggestions the owner asked for in August) and disclosure without consent (a likely rejection).
+
+**Decided: an in-app opt-out for usage data.** Guideline 5.1.1(ii) asks for consent to usage data and an easy way to withdraw it; the `user_events` telemetry had neither control. When off, the client queues nothing.
+
+**Decided: deletion is immediate and complete, and every surface says so.** The privacy page promised six-year retention and deletion "on request", while `DELETE /api/me` has hard-deleted on the spot since 2026-08-25. The code is right and the page is wrong: the policy, the deletion dialog and the Review Notes all say deletion is immediate and total, with the 30-day backup prune stated. CRA's six-year rule binds the taxpayer, not the app. Rejected: keeping six years after a deletion request, which contradicts Apple's account-deletion guidance and the code.
+
 ## 2026-11-21 - Fly is destroyed and the `api-next` rehearsal hostname is removed: the tunnel is the only way in
 
 *Executed 2026-11-21 on the owner's instruction, 49 days after the cutover, closing the follow-up the 2026-10-02 entry scheduled for no earlier than 2026-11-02.*
