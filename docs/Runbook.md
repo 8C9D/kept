@@ -495,49 +495,5 @@ A shipped iOS build has **no server-settings screen**, by design: its address is
 
 ## 8 · Submitting a build to App Review *(added 2026-12-01)*
 
-Run in this order.
-Steps that can change the binary come first and steps that only touch App Store Connect come last, because any change to the binary sends you back to step 1 and to a fresh device pass.
-Each pass condition is an artifact you read, not an exit code.
-
-### A · The binary (laptop)
-
-1. `main` is clean and pushed, and the server the build talks to is the deployed one: `git diff --stat <deployed-sha>..HEAD -- server/src` shows nothing but comments, or deploy first (§1).
-2. Server and web CI are green on `main`: `gh run list --branch main --limit 4`.
-3. iOS unit tests and UI tests pass (`ios/CLAUDE.md`, *Tests*).
-4. Archive (`ios/CLAUDE.md`, *Shipping a build*). In the archive's `Products/Applications/Kept.app/Info.plist`: `CFBundleVersion` above the last upload, `DTSDKName` at or above the SDK App Store Connect currently requires, no `NSAppTransportSecurity`, no `NSLocalNetworkUsageDescription`, `ITSAppUsesNonExemptEncryption` false, `UIDeviceFamily` `[1]`; `PrivacyInfo.xcprivacy` is in the bundle.
-5. Export and upload, then verify distribution signing on a `destination=export` sibling (`ios/CLAUDE.md`). An export that fails with `PLA Update available` waits on the Account Holder accepting the agreement at developer.apple.com.
-
-### B · Production, before a stranger signs in
-
-6. `curl -i https://api.keptapp.net/api/me` answers 401 with the JSON body and `no-store` (§1); `/health` answers 200.
-7. The boot log carries no `Sign in with Apple token revocation is DISABLED` line (§0, environment variables). Without the three Apple variables, deleting an account still deletes it, but the app stays listed in the person's Apple ID settings, and Apple expects apps using Sign in with Apple to revoke tokens when an account is deleted.
-8. A backup under 24 hours old: `npm run db:backup-status` (§4).
-9. `https://keptapp.net/privacy/` serves the policy, and the Support URL on the record serves a real page. The web client answers 200 for every path, so read the page; a 200 proves nothing.
-
-### C · A physical iPhone, on the TestFlight install of the binary you will submit
-
-⚠ **Run the deletion leg on a spare Apple ID, never the owner's or the second user's.** Sign in with Apple maps one Apple ID to one Kept account, so "deleting the test account" while signed in with a real Apple ID deletes that person's receipts.
-Screen-record the whole pass: it is the video App Review asked for in the 2026-08 Guideline 2.1 rejection.
-
-10. Fresh install, Sign in with Apple.
-11. Scan a paper receipt with the camera, then a multi-page stack. Extracted values arrive marked unchecked, nothing saves until they are confirmed, and HST lands in its own field.
-12. Import a PDF receipt.
-13. Airplane mode: capture one and watch it queue; back online, watch it upload.
-14. List, open, zoom, edit, then delete a receipt.
-15. Export a fiscal year and open the zip.
-16. Sign out and back in: the receipts are still there.
-17. Delete account. Then Settings → your name → Sign-In & Security → Sign in with Apple: Kept is no longer listed (step 7 worked). Signing in again gives an empty account.
-
-### D · App Store Connect
-
-18. The privacy label matches `PrivacyInfo.xcprivacy` type for type: seven types since 2026-08-28, and Product Interaction (Analytics) is the one most easily missed.
-19. The age rating questionnaire is answered in its current form.
-20. Screenshots show the app in use, not only the sign-in screen (Guideline 2.3.3), at an iPhone size App Store Connect accepts.
-21. Review Notes say that Sign in with Apple is the only sign-in, so there is no demo account; where Delete account is; that any paper receipt works; and that the recording is attached.
-22. Availability, price, release mode and contact details are as decided.
-23. Submit. This is the Account Holder's action.
-
-### E · After approval
-
-24. Release (manual release is set). Install from the App Store over a TestFlight install: the session and the receipts survive.
-25. Watch the request log (§7) for the first sign-ins from the store build.
+The procedure is `docs/Release-Checklist.md`: decisions, required changes, automated passes, production readiness, build and upload, the device pass, App Store Connect, submission and release, in that order.
+It lives in its own file because it runs once per release rather than once per incident, and because it reaches past operations into App Store Connect and the owner's own steps.
