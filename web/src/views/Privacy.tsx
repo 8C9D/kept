@@ -119,22 +119,22 @@ function describe(caught: unknown): string {
 
 /**
  * The two questions, worded once for both screens. The facts are the
- * 2026-12-01 contract's, adapted to this client: the web reads no amounts
- * of its own, and for a PDF - the web's main upload - the amounts it
- * suggests come from the model's answer (server mergedSuggestions.ts, the
- * `pdf-text` rule), so the contract's "amounts are always read on your
- * device" is not true here and is not said.
+ * 2026-12-01 contract's, corrected where the code says otherwise: the
+ * model's answer suggests amounts too (a PDF's amounts come from it, server
+ * mergedSuggestions.ts's `pdf-text` rule, and iOS shows its amounts as a
+ * second opinion at capture), so the contract's "amounts are always read on
+ * your device" is not said.
  */
 const CHOICE_COPY: Record<PrivacyKey, { title: string; body: string }> = {
   aiParse: {
     title: "Suggestions from Anthropic's AI",
     body:
-      "To suggest the vendor, payment method and date - and, for a receipt " +
-      "from a PDF, the amounts - Kept can send the text read from your " +
-      "receipt and the date you captured or uploaded it to Anthropic, a US " +
-      "company that runs the Claude AI model. Your receipt images and " +
-      "anything you type are never sent. If you don't allow it, nothing is " +
-      "sent and you fill in those details yourself.",
+      "To suggest receipt details - the vendor, payment method, date and " +
+      "amounts - Kept can send the text read from your receipt and the date " +
+      "you captured or uploaded it to Anthropic, a US company that runs the " +
+      "Claude AI model. Your receipt images and anything you type are never " +
+      "sent. If you don't allow it, nothing is sent and you fill in those " +
+      "details yourself.",
   },
   usageData: {
     title: "Usage data",
@@ -382,8 +382,8 @@ export function PrivacyView({ privacy }: { privacy: PrivacyHandle }) {
           />
           <p className="muted privacy-note">
             Turning this off stops anything more being sent. Suggestions
-            already made stay with their receipts until you delete the receipt
-            or your account.
+            already made stay with their receipts until you delete your
+            account - deleting a receipt only hides it.
           </p>
           <ChoiceFieldset
             choice="usageData"
