@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { exportJobs, receiptImages } from "../../src/db/schema.js";
+import { EXPORT_COLUMN_HEADERS } from "../../src/export/exportRows.js";
 import { generateExport } from "../../src/export/generateExport.js";
 import {
   EXPORTS_PREFIX,
@@ -353,6 +354,77 @@ describe("the export pipeline", () => {
     const jsonRow = json.find((r) => r.receipt_id === receipt.id);
     expect(jsonRow).toMatchObject({ image_filename: page1, pages: "3" });
   });
+
+  /**
+   * Release checklist 1.8: a reviewer with a brand-new account will press
+   * Export before capturing anything. The answer is a completed job and a
+   * valid zip - the three data files, each carrying its header and no rows,
+   * and no images - not a refusal: an empty period is a true statement about
+   * the period, the same file an accountant would get for a quiet year, and
+   * spec §8's refusals are reserved for an export that cannot be produced.
+   * A pending receipt sits in the period to prove "zero" means zero
+   * confirmed, never zero captured.
+   */
+  it.each([
+    ["a brand-new account, by fiscal year", { fiscalYearEndingIn: 2026 }, false],
+    [
+      "a period holding only a pending receipt",
+      { periodStart: "2026-01-01", periodEnd: "2026-12-31" },
+      true,
+    ],
+  ])(
+    "completes an export of %s as the three data files with headers and no images",
+    async (_label, request, withPending) => {
+      if (withPending) {
+        await createReceiptWithImage(token, userId, "e1".repeat(32), {
+          purchasedAt: "2026-05-05",
+          vendor: "Pending Only",
+          status: "pending",
+          totalCents: null,
+        });
+      }
+
+      const started = await harness.request(token, "POST", "/api/export", request);
+      expect(started.status).toBe(202);
+      const { id: jobId } = (await started.json()) as JobResponse;
+      const job = await pollUntilSettled(token, jobId);
+      expect(job.error).toBeNull();
+      expect(job.status).toBe("complete");
+      expect(job.downloadUrl).not.toBeNull();
+
+      const zipKey = decodeURIComponent(
+        (job.downloadUrl as string).replace("https://fake-r2.test/download/", ""),
+      );
+      expect(zipKey).toBe(`exports/${userId}/${jobId}/Receipts-2026.zip`);
+      const zip = new AdmZip(Buffer.from(await harness.storage.download(zipKey)));
+      // Exactly the three files, in the order they are written, and no
+      // `images/` entry of any kind - not even an empty folder.
+      expect(zip.getEntries().map((entry) => entry.entryName)).toEqual([
+        "receipts-2026.xlsx",
+        "receipts-2026.csv",
+        "receipts-2026.json",
+      ]);
+
+      const header = EXPORT_COLUMN_HEADERS.join(",");
+      expect(zip.readAsText("receipts-2026.csv")).toBe(`${header}\r\n`);
+      expect(JSON.parse(zip.readAsText("receipts-2026.json"))).toEqual([]);
+
+      const workbook = new ExcelJS.Workbook();
+      const xlsxEntry = zip.readFile("receipts-2026.xlsx");
+      expect(xlsxEntry).not.toBeNull();
+      // The same typings bridge the click-through test above uses.
+      await workbook.xlsx.load(
+        Buffer.from(xlsxEntry as Uint8Array) as unknown as Parameters<
+          typeof workbook.xlsx.load
+        >[0],
+      );
+      expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual(["Receipts"]);
+      const sheet = workbook.getWorksheet("Receipts");
+      expect(sheet?.rowCount).toBe(1);
+      const headerValues = (sheet?.getRow(1).values as unknown[]).slice(1);
+      expect(headerValues).toEqual([...EXPORT_COLUMN_HEADERS]);
+    },
+  );
 
   it("derives the period from the user's fiscal year settings", async () => {
     await harness.request(token, "PATCH", "/api/me", {
