@@ -174,6 +174,7 @@ describe("runLlmParseSweep", () => {
       attempted: 0,
       written: 0,
       superseded: 0,
+      withdrawn: 0,
       failed: [],
     });
     expect(parseCalls).toHaveLength(1);
@@ -396,6 +397,49 @@ describe("which owners' receipts the sweep selects", () => {
     // Immutable by design: withdrawing stops future requests, it does not
     // reach back and unwrite what was already stored.
     expect(await storedRecord(before)).toEqual(written);
+  });
+
+  it("stops at the very next request when the yes is withdrawn mid-sweep, and only for that owner", async () => {
+    // Three rows selected together, in creation order: two of the default
+    // owner's with another owner's between them. The fake parser withdraws
+    // the default owner's yes while it is handling the first request - the
+    // moment a person taps "Don't allow" while a backlog is being swept.
+    const other = await harness.signIn("llm-mid-sweep-other");
+    await harness.setPrivacy(other.token, { aiParseAllowed: true });
+    const first = await insertReceipt({ ocrRawText: "first, sent before" });
+    const between = await insertReceipt({
+      userId: other.userId,
+      ocrRawText: "the other owner's",
+    });
+    const second = await insertReceipt({ ocrRawText: "second, after withdrawal" });
+
+    const result = await runLlmParseSweep({
+      db: harness.db,
+      model: RECEIPT_PARSE_MODEL,
+      parse: async (text) => {
+        parseCalls.push(text);
+        if (text === "first, sent before") {
+          await harness.setPrivacy(token, { aiParseAllowed: false });
+        }
+        return llmValues();
+      },
+    });
+
+    expect(result).toMatchObject({
+      attempted: 3,
+      written: 2,
+      superseded: 0,
+      withdrawn: 1,
+      failed: [],
+    });
+    // The text the model was handed is the evidence: the withdrawn owner's
+    // second row was never sent, and the other owner was not affected.
+    expect(parseCalls).toEqual(["first, sent before", "the other owner's"]);
+    // The request already in flight was sent with permission, so its answer
+    // is recorded; the withdrawn row stays null for a later yes.
+    expect((await storedRecord(first))?.suggestions).toEqual(llmValues());
+    expect((await storedRecord(between))?.suggestions).toEqual(llmValues());
+    expect(await storedRecord(second)).toBeNull();
   });
 
   it("picks up the receipts captured before a later yes", async () => {

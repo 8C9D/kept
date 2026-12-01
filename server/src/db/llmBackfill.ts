@@ -66,6 +66,8 @@ async function backfill() {
         console.error(error);
       } else if (outcome === "superseded") {
         console.log(`  superseded  ${label} (another writer filled it first)`);
+      } else if (outcome === "withdrawn") {
+        console.log(`  withdrawn   ${label} (owner withdrew AI consent mid-run; not sent)`);
       } else {
         console.log(`  ok          ${label}`);
       }
@@ -85,6 +87,9 @@ async function backfill() {
   console.log(
     `\n${result.written}/${result.attempted} backfilled` +
       (result.superseded > 0 ? `, ${result.superseded} superseded` : "") +
+      (result.withdrawn > 0
+        ? `, ${result.withdrawn} withdrawn (consent revoked mid-run, not sent)`
+        : "") +
       (result.failed.length > 0
         ? `, ${result.failed.length} failed (listed above)`
         : ""),
