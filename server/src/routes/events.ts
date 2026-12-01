@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import type { SessionTokens } from "../auth/session.js";
 import type { Db } from "../db/client.js";
 import { userEvents } from "../db/schema.js";
+import { isAllowed } from "../domain/privacyChoices.js";
+import { loadPrivacyChoices } from "../http/loadPrivacyChoices.js";
 import { postEventsSchema } from "../http/schemas.js";
 import { parseOrThrow, readJsonBody } from "../http/validate.js";
 import { sessionAuth, type AuthedEnv } from "../http/sessionAuth.js";
@@ -34,6 +36,18 @@ export function eventRoutes(deps: EventRouteDependencies): Hono<AuthedEnv> {
   router.post("/", async (c) => {
     const body = parseOrThrow(postEventsSchema, await readJsonBody(c));
     const userId = c.get("userId");
+
+    // Recorded only with this person's yes (2026-12-01, Guideline
+    // 5.1.1(ii)). Anything else - declined, or never asked - is accepted
+    // with the usual status and shape and zero rows written. Not a 4xx:
+    // builds already on phones predate the question, never ask it, and
+    // keep calling this endpoint, and they must go on working while
+    // recording nothing. Validation above still runs first, so a malformed
+    // batch is a 400 whoever sends it.
+    const privacy = await loadPrivacyChoices(deps.db, userId);
+    if (!isAllowed(privacy.usageData)) {
+      return c.json({ accepted: 0 }, 202);
+    }
 
     // Explicit field map on every row, same reasoning as the receipt
     // routes: userId ALWAYS comes from the session, never the body - the
