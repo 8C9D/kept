@@ -72,9 +72,9 @@ const FIELDS = [
   "vendorTaxNumber",
 ] as const;
 
-// Only the pool: every query here is raw SQL, so the drizzle handle
-// `createDb` also returns has no caller.
-const { pool } = createDb(databaseUrl);
+// The drizzle handle runs the consent-gated selection (aiParseConsentQueries.ts);
+// the pool is held only to be ended.
+const { db, pool } = createDb(databaseUrl);
 const client = new Anthropic({ apiKey });
 
 async function probe() {
@@ -82,7 +82,7 @@ async function probe() {
   // local restore of production holds real people's receipts, and only one
   // whose owner said yes may be sent. The skip count is stated before the
   // exactly-one check, so a refusal names consent as its reason when it is.
-  const result = await selectProbeRows(pool, idArg);
+  const result = await selectProbeRows(db, idArg);
   console.log(consentSkipLine(result.skippedForConsent));
   if (result.rows.length !== 1) {
     throw new Error(

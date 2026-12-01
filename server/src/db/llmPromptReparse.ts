@@ -55,9 +55,9 @@ if (!Number.isInteger(runs) || runs < 1 || runs > 10) {
   process.exit(1);
 }
 
-// Only the pool: every query here is raw SQL, so the drizzle handle
-// `createDb` also returns has no caller.
-const { pool } = createDb(databaseUrl);
+// The drizzle handle runs the consent-gated selection (aiParseConsentQueries.ts);
+// the pool is held only to be ended.
+const { db, pool } = createDb(databaseUrl);
 const client = new Anthropic({ apiKey });
 
 function show(value: string | number | null): string {
@@ -69,7 +69,7 @@ async function reparse() {
   // local restore of production holds real people's receipts, and only those
   // whose owner said yes may be sent. The count of the rest is stated first,
   // on every run, including a run that then finds nothing to do.
-  const result = await selectReparseRows(pool);
+  const result = await selectReparseRows(db);
   console.log(consentSkipLine(result.skippedForConsent));
   if (result.rows.length === 0) {
     console.log(

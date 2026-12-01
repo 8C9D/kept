@@ -1,15 +1,30 @@
-import type { Pool } from "pg";
+import { and, count, isNotNull, isNull, not, sql, eq, type SQL } from "drizzle-orm";
+import type { Db } from "./client.js";
+import { receipts, users } from "./schema.js";
 import type { LlmSuggestionRecord } from "../domain/llmSuggestions.js";
 
 /**
+ * The AI-suggestions consent rule (2026-12-01, Guideline 5.1.2(i);
+ * domain/privacyChoices.ts) as SQL, written once.
+ *
+ * Every path that sends stored receipt text to Anthropic selects through
+ * `ownerAllowsAiParse()`: the parse sweep's selection and its re-check just
+ * before each request (parse/llmParseSweep.ts), and the two hand-run scripts
+ * below. One fragment means the gates cannot drift apart - a fix to the rule
+ * is a fix to all of them - while each stays its own query at its own moment,
+ * and each has its own tests.
+ *
+ * `= true` rather than `IS NOT FALSE`: never-asked is a no.
+ */
+export function ownerAllowsAiParse(): SQL {
+  return sql`exists (select 1 from ${users} where ${users.id} = ${receipts.userId} and ${users.aiParseAllowed} = true)`;
+}
+
+/*
  * The row selections of the two hand-run scripts that send stored receipt
  * text to Anthropic - `npm run parse-llm-reparse` and `npm run
- * parse-llm-probe` - held to the same consent rule as the parse sweep
- * (2026-12-01, Guideline 5.1.2(i); domain/privacyChoices.ts): a receipt is
- * selected only when its owner's `ai_parse_allowed` is true.
- *
- * Both scripts already refuse a non-local database. That guard is not
- * enough on its own, because a local database can be a restore of
+ * parse-llm-probe`. Both already refuse a non-local database. That guard is
+ * not enough on its own, because a local database can be a restore of
  * production (Runbook §4 restores into exactly that), holding real people's
  * receipts and real people's answers. The rule therefore lives in the SQL,
  * where no restored row can bypass it, and each selection also counts what
@@ -18,10 +33,6 @@ import type { LlmSuggestionRecord } from "../domain/llmSuggestions.js";
  * Kept apart from the scripts, which run on import, so the selections can be
  * tested against a real database without an API key or a network.
  */
-
-/** The consent rule as a predicate over a `receipts` row aliased `r`. */
-const OWNER_ALLOWS_AI_PARSE =
-  "exists (select 1 from users u where u.id = r.user_id and u.ai_parse_allowed = true)";
 
 export interface ConsentFilteredRows<Row> {
   rows: Row[];
@@ -56,19 +67,32 @@ export interface ProbeRow {
  * older prompt - and owned by someone who allows AI suggestions.
  */
 export async function selectReparseRows(
-  pool: Pool,
+  db: Db,
 ): Promise<ConsentFilteredRows<ReparseRow>> {
-  const filter =
-    "from receipts r where r.status = 'confirmed' and r.llm_suggestions is not null " +
-    "and r.deleted_at is null";
-  const selected = await pool.query<ReparseRow>(
-    `select r.id, r.vendor, r.ocr_raw_text, r.captured_at, r.llm_suggestions ` +
-      `${filter} and ${OWNER_ALLOWS_AI_PARSE} order by r.created_at`,
+  const filter = and(
+    eq(receipts.status, "confirmed"),
+    isNotNull(receipts.llmSuggestions),
+    isNull(receipts.deletedAt),
   );
-  return {
-    rows: selected.rows,
-    skippedForConsent: await countSkipped(pool, filter, []),
-  };
+  const selected = await db
+    .select({
+      id: receipts.id,
+      vendor: receipts.vendor,
+      ocr_raw_text: receipts.ocrRawText,
+      captured_at: receipts.capturedAt,
+      llm_suggestions: receipts.llmSuggestions,
+    })
+    .from(receipts)
+    .where(and(filter, ownerAllowsAiParse()))
+    .orderBy(receipts.createdAt);
+  const rows = selected.map((row) => {
+    if (row.llm_suggestions === null) {
+      // Filtered to non-null above; reaching this means the query broke.
+      throw new Error(`Receipt ${row.id} lost its llm_suggestions between query and read`);
+    }
+    return { ...row, llm_suggestions: row.llm_suggestions };
+  });
+  return { rows, skippedForConsent: await countSkipped(db, filter) };
 }
 
 /**
@@ -77,38 +101,36 @@ export async function selectReparseRows(
  * one, as it always did.
  */
 export async function selectProbeRows(
-  pool: Pool,
+  db: Db,
   idPrefix: string,
 ): Promise<ConsentFilteredRows<ProbeRow>> {
-  const filter =
-    "from receipts r where r.id::text like $1 || '%' and r.deleted_at is null";
-  const selected = await pool.query<ProbeRow>(
-    `select r.id, r.vendor, r.ocr_raw_text, r.captured_at ` +
-      `${filter} and ${OWNER_ALLOWS_AI_PARSE}`,
-    [idPrefix],
+  const filter = and(
+    sql`${receipts.id}::text like ${idPrefix} || '%'`,
+    isNull(receipts.deletedAt),
   );
-  return {
-    rows: selected.rows,
-    skippedForConsent: await countSkipped(pool, filter, [idPrefix]),
-  };
+  const rows = await db
+    .select({
+      id: receipts.id,
+      vendor: receipts.vendor,
+      ocr_raw_text: receipts.ocrRawText,
+      captured_at: receipts.capturedAt,
+    })
+    .from(receipts)
+    .where(and(filter, ownerAllowsAiParse()));
+  return { rows, skippedForConsent: await countSkipped(db, filter) };
 }
 
-async function countSkipped(
-  pool: Pool,
-  filter: string,
-  params: unknown[],
-): Promise<number> {
-  const counted = await pool.query<{ skipped: string }>(
-    `select count(*) as skipped ${filter} and not ${OWNER_ALLOWS_AI_PARSE}`,
-    params,
-  );
-  const row = counted.rows[0];
+async function countSkipped(db: Db, filter: SQL | undefined): Promise<number> {
+  const counted = await db
+    .select({ skipped: count() })
+    .from(receipts)
+    .where(and(filter, not(ownerAllowsAiParse())));
+  const row = counted[0];
   if (row === undefined) {
     // count(*) always answers one row; reaching this means the query broke.
     throw new Error("The consent skip count returned no row");
   }
-  // pg hands bigint back as a string.
-  return Number(row.skipped);
+  return row.skipped;
 }
 
 /** The sentence both scripts print, so the count is always stated. */
