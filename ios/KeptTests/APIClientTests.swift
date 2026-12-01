@@ -151,8 +151,15 @@ final class APIClientTests: XCTestCase {
         do {
             _ = try await client.receiptsPage(cursor: nil, query: .default, limit: nil)
             XCTFail("Expected a thrown APIError")
-        } catch APIError.undecodableResponse {
-            // Expected.
+        } catch let error as APIError {
+            guard case .undecodableResponse = error else {
+                return XCTFail("Expected undecodableResponse, got \(error)")
+            }
+            // What a person (or an App Reviewer) reads: calm, and with
+            // something to do. It said "This is a bug." until 2026-12-01.
+            let message = error.localizedDescription
+            XCTAssertFalse(message.localizedCaseInsensitiveContains("bug"), message)
+            XCTAssertTrue(message.contains("Try again"), message)
         }
     }
 
@@ -710,6 +717,18 @@ final class APIClientTests: XCTestCase {
         } catch let error as ServerParseError {
             XCTAssertEqual(error, .failed)
         }
+
+        // 2026-12-01: the server holds no consent, and sent nothing on.
+        transport.enqueue(
+            status: 409,
+            jsonBody: #"{"error":{"code":"ai_consent_required","message":"no consent"}}"#
+        )
+        do {
+            _ = try await client.parseReceiptText(ocrRawText: "x", capturedAt: Date())
+            XCTFail("expected ai_consent_required to throw")
+        } catch let error as ServerParseError {
+            XCTAssertEqual(error, .consentRequired)
+        }
     }
 
     /// Anything else stays an APIError, a 401 included - but it no longer
@@ -977,6 +996,73 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(profile.displayName, "the second user")
         XCTAssertEqual(profile.fiscalYearEndMonth, 6)
         XCTAssertEqual(profile.fiscalYearEndDay, 30)
+        // A server from before the privacy choices still decodes; the
+        // absence is read as "not confirmed" further up.
+        XCTAssertNil(profile.privacy)
+    }
+
+    // MARK: - Privacy choices (2026-12-01)
+
+    func testFetchProfileDecodesBothPrivacyChoicesIncludingNull() async throws {
+        let client = try makeClient()
+        transport.enqueue(status: 200, jsonBody: """
+        {
+          "id": "0a1b2c3d-0000-4000-8000-000000000009",
+          "displayName": null, "email": null,
+          "fiscalYearEndMonth": 12, "fiscalYearEndDay": 31,
+          "privacy": {"aiParse": false, "usageData": null}
+        }
+        """)
+
+        let profile = try await client.fetchProfile()
+
+        XCTAssertEqual(profile.privacy, PrivacyChoices(aiParse: false, usageData: nil))
+        XCTAssertEqual(profile.privacy?.isComplete, false)
+    }
+
+    /// Only the choices being changed are sent, as booleans; an unchanged
+    /// one is an absent key, never a null the strict schema would refuse.
+    func testUpdatePrivacyChoicesPatchesOnlyTheGivenKeys() async throws {
+        let client = try makeClient()
+        transport.enqueue(status: 200, jsonBody: """
+        {
+          "id": "0a1b2c3d-0000-4000-8000-000000000009",
+          "displayName": null, "email": null,
+          "fiscalYearEndMonth": 12, "fiscalYearEndDay": 31,
+          "privacy": {"aiParse": true, "usageData": null}
+        }
+        """)
+
+        let profile = try await client.updatePrivacyChoices(aiParseAllowed: true, usageDataAllowed: nil)
+
+        let request = try XCTUnwrap(transport.requests.first)
+        XCTAssertEqual(request.httpMethod, "PATCH")
+        XCTAssertEqual(request.url?.path, "/api/me")
+        let body = try XCTUnwrap(request.httpBody)
+        let decoded = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(Set(decoded.keys), ["aiParseAllowed"])
+        XCTAssertEqual(decoded["aiParseAllowed"] as? Bool, true)
+        XCTAssertEqual(profile.privacy, PrivacyChoices(aiParse: true, usageData: nil))
+    }
+
+    func testUpdatePrivacyChoicesSendsBothWhenBothAreGiven() async throws {
+        let client = try makeClient()
+        transport.enqueue(status: 200, jsonBody: """
+        {
+          "id": "0a1b2c3d-0000-4000-8000-000000000009",
+          "displayName": null, "email": null,
+          "fiscalYearEndMonth": 12, "fiscalYearEndDay": 31,
+          "privacy": {"aiParse": false, "usageData": false}
+        }
+        """)
+
+        _ = try await client.updatePrivacyChoices(aiParseAllowed: false, usageDataAllowed: false)
+
+        let body = try XCTUnwrap(transport.requests.first?.httpBody)
+        let decoded = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(decoded["aiParseAllowed"] as? Bool, false)
+        XCTAssertEqual(decoded["usageDataAllowed"] as? Bool, false)
+        XCTAssertEqual(decoded.count, 2)
     }
 
     // MARK: - Managing the reusable values (2026-09-01)

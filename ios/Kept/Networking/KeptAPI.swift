@@ -55,11 +55,18 @@ protocol KeptAPI: Sendable {
     /// is currently showing. No cursor, no limit: an aggregate has no
     /// pages to turn.
     func receiptsSummary(query: ReceiptQuery) async throws -> ReceiptSummary
-    /// GET /api/me (proposal #10, 2026-08-28) - read-only here. This client
-    /// never edits fiscal year settings; ExportView.swift reads the two
-    /// fields to drive the export period presets against the person's
-    /// actual configured year end rather than an assumed calendar year.
+    /// GET /api/me (proposal #10, 2026-08-28). This client never edits
+    /// fiscal year settings; ExportView.swift reads the two fields to drive
+    /// the export period presets against the person's actual configured
+    /// year end rather than an assumed calendar year, and
+    /// `PrivacyChoicesStore` reads `privacy` (2026-12-01).
     func fetchProfile() async throws -> Profile
+    /// PATCH /api/me with one or both privacy choices (2026-12-01). A nil
+    /// argument leaves that choice as it is on the server - the key is
+    /// omitted, never sent as null, which the strict schema would refuse.
+    /// Answers with the same body as GET, and the `privacy` in it is the
+    /// only thing a caller may treat as decided.
+    func updatePrivacyChoices(aiParseAllowed: Bool?, usageDataAllowed: Bool?) async throws -> Profile
     /// GET /api/receipts/possible-duplicates (proposal #8, 2026-08-28) - a
     /// QUERY, never a blocker (the server route's own comment,
     /// receipts.ts, states this in full): the confirm screen calls this
@@ -79,10 +86,16 @@ protocol KeptAPI: Sendable {
     /// POST /api/receipts/parse (2026-09-01) - the server's LLM reading the
     /// same OCR text the on-device heuristic just read, as a second opinion
     /// on the capture-time confirm screen. Writes nothing: no receipt
-    /// exists yet. Throws `ServerParseError` for the two "not now" answers
-    /// (503 `parse_unavailable`, 502 `parse_failed`), which callers swallow
-    /// - see `ServerParseResult`'s own doc comment for why this is a bonus
-    /// laid on an offline screen and never a dependency of it.
+    /// exists yet. Throws `ServerParseError` for the "not now" answers
+    /// (503 `parse_unavailable`, 502 `parse_failed`, and since 2026-12-01
+    /// 409 `ai_consent_required`), which callers swallow - see
+    /// `ServerParseResult`'s own doc comment for why this is a bonus laid on
+    /// an offline screen and never a dependency of it.
+    ///
+    /// ⚠ Sends receipt text to a third-party AI by way of the server. Call
+    /// it only when `PrivacyChoicesStore.aiParseAllowed` is true
+    /// (`CaptureFlowModel.requestSecondOpinion` is the one caller, and the
+    /// one check).
     func parseReceiptText(ocrRawText: String, capturedAt: Date) async throws -> ServerParseResult
     func uploadTarget(contentType: ImageUploadContentType) async throws -> UploadTarget
     func uploadImage(to target: UploadTarget, data: Data, contentType: ImageUploadContentType) async throws
@@ -249,6 +262,31 @@ extension APIClient: KeptAPI {
         try await get("/api/me")
     }
 
+    func updatePrivacyChoices(aiParseAllowed: Bool?, usageDataAllowed: Bool?) async throws -> Profile {
+        struct Body: Encodable {
+            let aiParseAllowed: Bool?
+            let usageDataAllowed: Bool?
+
+            // Spelled out because the synthesized encoder's handling of
+            // optionals is an implementation detail; the server's schema
+            // rejects an explicit null, so an unset choice must be an
+            // absent key.
+            func encode(to encoder: Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encodeIfPresent(aiParseAllowed, forKey: .aiParseAllowed)
+                try container.encodeIfPresent(usageDataAllowed, forKey: .usageDataAllowed)
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case aiParseAllowed, usageDataAllowed
+            }
+        }
+        return try await patch(
+            "/api/me",
+            body: Body(aiParseAllowed: aiParseAllowed, usageDataAllowed: usageDataAllowed)
+        )
+    }
+
     /// The route is a literal path registered above `/:id` (same shadowing
     /// reason as `/options` and `/summary`, both above), so it is never
     /// mistaken for a receipt id either. `totalCents` is sent as a plain
@@ -284,10 +322,10 @@ extension APIClient: KeptAPI {
     /// on-device date scorer does - the server owns that rule for its own
     /// parser, and sending the instant costs one field.
     ///
-    /// The two "not now" statuses are re-thrown as `ServerParseError`
-    /// rather than left as `APIError.requestFailed`, so a caller that must
-    /// stay silent about them (the capture screen) can say so in its own
-    /// types instead of matching on string codes.
+    /// The "not now" statuses are re-thrown as `ServerParseError` rather
+    /// than left as `APIError.requestFailed`, so a caller that must stay
+    /// silent about them (the capture screen) can say so in its own types
+    /// instead of matching on string codes.
     func parseReceiptText(ocrRawText: String, capturedAt: Date) async throws -> ServerParseResult {
         struct Body: Encodable {
             let ocrRawText: String
@@ -306,6 +344,8 @@ extension APIClient: KeptAPI {
             throw ServerParseError.unavailable
         } catch APIError.requestFailed(let code, _, _) where code == "parse_failed" {
             throw ServerParseError.failed
+        } catch APIError.requestFailed(let code, _, _) where code == "ai_consent_required" {
+            throw ServerParseError.consentRequired
         }
     }
 

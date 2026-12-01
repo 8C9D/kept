@@ -8,13 +8,25 @@
 	⚠ This file and the App Store Connect privacy label must say the same
 	thing. The label is filled in by hand in App Store Connect (it is not
 	generated from this file), and "Data Not Collected" would be false:
-	every receipt a person captures is uploaded to a server the owner operates
-	and kept for the CRA's six-year retention period. The declaration below
-	is the honest one, and it could not be written before wave 6 because
-	where the data goes is part of what a label declares.
+	every receipt a person captures is uploaded to a server the owner
+	operates and kept until the person deletes it or their account.
+	Deleting the account removes everything at once (DELETE /api/me), and
+	the backups drop it 30 days later; a single receipt deleted on its own
+	is hidden rather than erased (spec §10B). The declaration below is the
+	honest one, and it could not be written before wave 6 because where the
+	data goes is part of what a label declares.
 
-	Nothing here is used for tracking, and no data is shared with third
-	parties or brokers - the only network destination is the Kept API.
+	Nothing here is used for tracking, and nothing is sold or given to data
+	brokers. The app itself talks to the Kept API, to the Kept object store
+	through addresses the API signs (receipt images go there directly), and
+	to Apple for Sign in with Apple. One more party receives data, from the
+	server and only with the person's yes (2026-12-01): when they allow
+	"Suggestions from Anthropic's AI", the server sends the text read from a
+	receipt and its capture date to Anthropic to suggest the vendor, payment
+	method and date, and a PDF receipt's amounts. Images and typed values
+	are never sent. That is receipt text already declared below as Other
+	User Content, used for App Functionality; the label's own wording for
+	it is the owner's call in App Store Connect.
 -->
 <plist version="1.0">
 <dict>
@@ -26,7 +38,9 @@
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
 		<!--
-			Receipt amounts, HST, and the supplier's tax number. Apple's
+			Receipt amounts: subtotal, HST, tip, other fees and total. (The
+			supplier's tax number was a field until 2026-08-26 and is no
+			longer collected.) Apple's
 			"Other financial info" is the closest honest category: this is
 			not payment information (no card number ever reaches the app -
 			`payment_method` is free text a person types, like "visa ending
@@ -143,6 +157,10 @@
 			retry), so this data informs product decisions, not the app's
 			own behaviour. Not tracking - it is never linked to data from
 			another company's app or site, and never leaves the Kept API.
+			Optional since 2026-12-01: recorded only after the person
+			allows "Usage data", and nothing is queued before that or
+			after a no (EventLogger). Still declared, because it is
+			collected from everyone who says yes.
 		-->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
@@ -161,9 +179,20 @@
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<!--
-			UserDefaults holds exactly one key, the development server
-			address override (ServerConfig.defaultsKey), read and written by
-			this app only. CA92.1 is that reason verbatim.
+			UserDefaults holds three keys, each read and written by this app
+			only, and none shared with any other app or extension:
+			- `apiBaseURLOverride` (ServerConfig.defaultsKey): the
+			  development server address override;
+			- `receiptOptionsCache` (ReceiptOptionsStore.defaultsKey): the
+			  person's own past categories, payment methods and vendors, so
+			  the capture screen can offer them offline;
+			- `unconfirmedAccountDeletionUserId`
+			  (SessionController.unconfirmedDeletionKey): the user id of an
+			  account deletion whose answer never arrived, settled at the
+			  next sign-in.
+			The privacy choices (2026-12-01) are deliberately not stored
+			here: the server holds them and the app keeps them in memory.
+			CA92.1 is the reason for all three verbatim.
 		-->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>

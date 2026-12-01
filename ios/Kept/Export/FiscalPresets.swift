@@ -276,19 +276,18 @@ enum FiscalPresets {
     /// means their own local calendar date, not a UTC one that could
     /// already be tomorrow or still be yesterday depending where they are.
     /// The one place in this module that touches the `Date`/`Calendar`
-    /// types at all.
+    /// types at all - and, since 2026-12-01, always in the Gregorian
+    /// calendar (`LocalGregorianCalendar`): every preset is arithmetic on
+    /// ISO years, and a Buddhist-calendar phone's 2569 named a fiscal year
+    /// with no receipts in it.
     ///
     /// Takes `now` rather than reading the clock itself - `ExportView.swift`
     /// passes `Date()` once per screen appearance, and a test passes a
     /// fixed date instead, so this function itself never needs a
-    /// fake-clock setup to pin.
-    static func todayCalendarDate(now: Date) -> CalendarDate {
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: now)
-        guard let year = parts.year, let month = parts.month, let day = parts.day else {
-            // dateComponents with these units always yields them; treat
-            // the impossible as impossible rather than inventing a date.
-            preconditionFailure("Calendar returned no year/month/day for \(now)")
-        }
-        return CalendarDate(year: year, month: month, day: day)
+    /// fake-clock setup to pin. `deviceCalendar` is there for the same
+    /// reason: a test stands in a Japanese or Buddhist phone.
+    static func todayCalendarDate(now: Date, deviceCalendar: Calendar = .current) -> CalendarDate {
+        let parts = LocalGregorianCalendar.day(of: now, deviceCalendar: deviceCalendar)
+        return CalendarDate(year: parts.year, month: parts.month, day: parts.day)
     }
 }

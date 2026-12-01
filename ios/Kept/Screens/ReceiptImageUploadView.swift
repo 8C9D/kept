@@ -33,6 +33,16 @@ struct ReceiptImageUploadView: View {
     private enum Stage {
         case scanning
         case working
+        /// The camera is off for Kept (2026-12-01, checklist 1.5): the
+        /// scanner is never presented, and this says why.
+        case cameraBlocked(String)
+        /// The scanner itself failed before any page existed (2026-12-01).
+        case scannerFailed(String)
+
+        /// The scanner if the camera can be used, or the reason it cannot.
+        static func scanningIfCameraAllowed() -> Stage {
+            CameraPermission.currentBlockedMessage.map(Stage.cameraBlocked) ?? .scanning
+        }
     }
 
     @StateObject private var uploadModel: ReceiptImageUploadModel
@@ -42,7 +52,7 @@ struct ReceiptImageUploadView: View {
     /// the server after any change rather than hand-mutating local state).
     private let onFinished: (_ didChangeAnything: Bool) -> Void
 
-    @State private var stage: Stage = .scanning
+    @State private var stage: Stage = .scanningIfCameraAllowed()
     /// Set when a replace scan returned more than one page - only the
     /// first replaces the image; the rest are named here rather than
     /// silently dropped, since silently dropping scanned pages is exactly
@@ -76,10 +86,17 @@ struct ReceiptImageUploadView: View {
                 case .scanning:
                     DocumentScannerView { outcome in
                         switch outcome {
-                        case .cancelled, .failed:
+                        case .cancelled:
                             // Nothing was scanned; the receipt is exactly
                             // as it was, so there is nothing to reload.
                             onFinished(false)
+                        case .failed(let error):
+                            // Shown rather than closed silently
+                            // (2026-12-01): the camera screen when the
+                            // camera has been turned off, the scanner's
+                            // own words otherwise.
+                            stage = CameraPermission.currentBlockedMessage.map(Stage.cameraBlocked)
+                                ?? .scannerFailed(error.localizedDescription)
                         case .encoding:
                             stage = .working
                         case .scanned(let scan):
@@ -98,6 +115,17 @@ struct ReceiptImageUploadView: View {
                     .ignoresSafeArea()
                 case .working:
                     workingBody
+                case .cameraBlocked(let message):
+                    // Nothing was scanned, so nothing to reload.
+                    CameraBlockedView(message: message) {
+                        onFinished(false)
+                    }
+                case .scannerFailed(let message):
+                    ScanFailedView(title: mode.failureTitle, message: message) {
+                        stage = .scanningIfCameraAllowed()
+                    } onCancel: {
+                        onFinished(false)
+                    }
                 }
             }
             .navigationTitle(mode.navigationTitle)
@@ -179,7 +207,7 @@ struct ReceiptImageUploadView: View {
             ScanFailedView(title: mode.failureTitle, message: message) {
                 uploadModel.discardFailedScan()
                 scanFailureNote = nil
-                stage = .scanning
+                stage = .scanningIfCameraAllowed()
             } onCancel: {
                 // Nothing landed, so the receipt has nothing to reload.
                 onFinished(false)

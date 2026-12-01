@@ -33,7 +33,10 @@ final class EventLoggerTests: XCTestCase {
             appVersion: "1.0 (2)",
             flushThreshold: flushThreshold,
             connectivity: connectivity,
-            backgroundContinuation: backgroundContinuation
+            backgroundContinuation: backgroundContinuation,
+            // Every test here is about what a logger does once the person
+            // has said yes; the closed gate has its own section below.
+            recordingAllowed: true
         )
     }
 
@@ -190,6 +193,78 @@ final class EventLoggerTests: XCTestCase {
         await settle()
 
         XCTAssertEqual(api.postEventsCalls.count, 1)
+    }
+
+    // MARK: - Nothing without a yes (2026-12-01, Guideline 5.1.1(ii))
+
+    /// A logger nobody has opened records nothing: not asked, not loaded
+    /// and declined are all this state.
+    func testALoggerIsClosedUntilOpenedAndQueuesNothing() async {
+        let logger = EventLogger(api: api, flushThreshold: 1)
+        XCTAssertFalse(logger.isRecordingAllowed)
+
+        logger.log(.captureStarted)
+        logger.log(.signIn)
+        await settle()
+        await logger.flush()
+
+        XCTAssertTrue(api.postEventsCalls.isEmpty, "a closed logger sent events")
+    }
+
+    /// Opening it starts recording from that moment; nothing logged before
+    /// the yes is sent afterwards, because nothing was kept.
+    func testOpeningRecordsFromThenOn() async {
+        let logger = EventLogger(api: api, flushThreshold: 1000)
+        logger.log(.signIn)
+
+        logger.setRecordingAllowed(true)
+        logger.log(.captureStarted)
+        await logger.flush()
+
+        XCTAssertEqual(api.postEventsCalls.flatMap(\.events).map(\.action), [.captureStarted])
+    }
+
+    /// Withdrawing drops whatever was waiting, unsent, and stops what
+    /// follows.
+    func testClosingDropsTheQueueAndStopsRecording() async {
+        let logger = makeLogger(flushThreshold: 1000)
+        logger.log(.captureStarted)
+        logger.log(.captureCompleted)
+
+        logger.setRecordingAllowed(false)
+        logger.log(.confirmSaved)
+        await logger.flush()
+        XCTAssertTrue(api.postEventsCalls.isEmpty, "events queued under a withdrawn yes were sent")
+
+        // And reopening does not resurrect them.
+        logger.setRecordingAllowed(true)
+        await logger.flush()
+        XCTAssertTrue(api.postEventsCalls.isEmpty)
+    }
+
+    /// A batch that was out when the choice was withdrawn, and came back
+    /// unsent, is not put back for later.
+    func testABatchThatFailsAfterWithdrawalIsNotRequeued() async {
+        let gate = Gate()
+        api.postEventsHandler = { _ in
+            await gate.wait()
+            throw APIError.network(URLError(.notConnectedToInternet))
+        }
+        let logger = makeLogger(flushThreshold: 1000)
+        logger.log(.captureStarted)
+
+        let flushing = Task { await logger.flush() }
+        while !(await gate.hasWaiters) {
+            await Task.yield()
+        }
+        logger.setRecordingAllowed(false)
+        await gate.open()
+        await flushing.value
+
+        api.postEventsHandler = { _ in }
+        logger.setRecordingAllowed(true)
+        await logger.flush()
+        XCTAssertEqual(api.postEventsCalls.count, 1, "the withdrawn batch was retried")
     }
 
     // MARK: - The privacy rule, pinned in the wire body

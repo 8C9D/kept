@@ -145,14 +145,16 @@ enum Fixtures {
         displayName: String? = "Synthetic User A",
         email: String? = nil,
         fiscalYearEndMonth: Int = 12,
-        fiscalYearEndDay: Int = 31
+        fiscalYearEndDay: Int = 31,
+        privacy: PrivacyChoices? = PrivacyChoices(aiParse: nil, usageData: nil)
     ) -> Profile {
         Profile(
             id: id,
             displayName: displayName,
             email: email,
             fiscalYearEndMonth: fiscalYearEndMonth,
-            fiscalYearEndDay: fiscalYearEndDay
+            fiscalYearEndDay: fiscalYearEndDay,
+            privacy: privacy
         )
     }
 

@@ -26,7 +26,9 @@ import UIKit
 struct ExportView: View {
     @StateObject private var model: ExportViewModel
 
-    @State private var fiscalYear = Calendar.current.component(.year, from: Date())
+    /// This year in the Gregorian calendar, whatever the phone is set to
+    /// (2026-12-01): the server reads this number as an ISO year.
+    @State private var fiscalYear = FiscalPresets.todayCalendarDate(now: Date()).year
     @State private var rangeStart: Date?
     @State private var rangeEnd: Date?
     /// Proposal #10's preset picker (2026-08-28): which of the six presets

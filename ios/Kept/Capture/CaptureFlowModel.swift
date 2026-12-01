@@ -123,6 +123,12 @@ final class CaptureFlowModel: ObservableObject {
     /// fetched: this screen is the offline path.
     private let knownVendors: @MainActor () -> [String]
     private let remoteParse: RemoteParse?
+    /// Whether the person has said yes to suggestions from Anthropic's AI,
+    /// as the server last confirmed it (2026-12-01,
+    /// `PrivacyChoicesStore.aiParseAllowed`). Read when the form opens,
+    /// not at construction, so a choice that lands while the capture is up
+    /// counts for this scan. Closed unless a caller opens it.
+    private let allowsRemoteParse: @MainActor () -> Bool
     /// Injectable only so the timeout path itself is testable in
     /// milliseconds rather than twelve seconds; production always uses
     /// `secondOpinionTimeout`.
@@ -164,6 +170,7 @@ final class CaptureFlowModel: ObservableObject {
         recognizer: any ReceiptTextRecognizer,
         knownVendors: @escaping @MainActor () -> [String] = { [] },
         remoteParse: RemoteParse? = nil,
+        allowsRemoteParse: @escaping @MainActor () -> Bool = { false },
         secondOpinionTimeout: TimeInterval = CaptureFlowModel.secondOpinionTimeout,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -171,6 +178,7 @@ final class CaptureFlowModel: ObservableObject {
         self.recognizer = recognizer
         self.knownVendors = knownVendors
         self.remoteParse = remoteParse
+        self.allowsRemoteParse = allowsRemoteParse
         self.secondOpinionTimeout = secondOpinionTimeout
         self.now = now
     }
@@ -312,8 +320,16 @@ final class CaptureFlowModel: ObservableObject {
     /// arithmetic-sanity rule over the server's answer that the on-device
     /// one goes through, because a set of amounts that cannot be true is
     /// not made truer by which parser produced it.
+    ///
+    /// ⚠ This is the request that sends receipt text on to Anthropic, so it
+    /// goes only on a confirmed yes (2026-12-01, Guideline 5.1.2(i)). Not
+    /// asked, could not load, and declined all mean no request at all - the
+    /// on-device read stands alone, exactly as it does offline. A server
+    /// that refuses anyway (409 `ai_consent_required`, a choice withdrawn
+    /// on the web since this phone last read it) is one more silent
+    /// nothing.
     private func requestSecondOpinion(rawText: String, capturedAt: Date, for model: ConfirmReceiptModel) {
-        guard let remoteParse else { return }
+        guard let remoteParse, allowsRemoteParse() else { return }
         let timeout = secondOpinionTimeout
         Task { [weak model] in
             guard

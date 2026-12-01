@@ -153,6 +153,9 @@ final class ExpiredSessionCaptureTests: XCTestCase {
                 try await api.parseReceiptText(ocrRawText: rawText, capturedAt: capturedAt)
                     .suggestions.asReceiptSuggestions
             },
+            // A person who said yes: the 401 this suite is about has to
+            // come from a request that actually goes out.
+            allowsRemoteParse: { true },
             now: { Self.captureInstant }
         )
     }

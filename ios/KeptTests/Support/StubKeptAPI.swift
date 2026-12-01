@@ -42,6 +42,10 @@ final class StubKeptAPI: KeptAPI {
     var parseReceiptTextHandler: ((_ ocrRawText: String, _ capturedAt: Date) async throws -> ServerParseResult)?
     var restoreReceiptHandler: ((_ id: UUID) async throws -> Receipt)?
     var fetchProfileHandler: (() async throws -> Profile)?
+    /// PATCH /api/me's privacy choices (2026-12-01). Unstubbed by default:
+    /// nothing writes a choice except the privacy screens, and a test that
+    /// is not about them should fail loudly if one ever does.
+    var updatePrivacyChoicesHandler: ((_ aiParseAllowed: Bool?, _ usageDataAllowed: Bool?) async throws -> Profile)?
     var deleteReceiptHandler: ((_ id: UUID) async throws -> Void)?
     var deleteAccountHandler: ((_ appleAuthorizationCode: String?) async throws -> Void)?
     var startExportHandler: ((_ request: ExportRequest) async throws -> ExportJob)?
@@ -68,6 +72,7 @@ final class StubKeptAPI: KeptAPI {
     private var recordedParseReceiptTextCalls: [(ocrRawText: String, capturedAt: Date)] = []
     private var recordedRestoreReceiptCalls: [UUID] = []
     private var recordedFetchProfileCalls = 0
+    private var recordedUpdatePrivacyChoicesCalls: [(aiParseAllowed: Bool?, usageDataAllowed: Bool?)] = []
     private var recordedDeleteReceiptCalls: [UUID] = []
     private var recordedDeleteAccountCalls: [String?] = []
     /// The content type each presign was asked for, and each PUT
@@ -156,6 +161,10 @@ final class StubKeptAPI: KeptAPI {
 
     var fetchProfileCalls: Int {
         callLock.withLock { recordedFetchProfileCalls }
+    }
+
+    var updatePrivacyChoicesCalls: [(aiParseAllowed: Bool?, usageDataAllowed: Bool?)] {
+        callLock.withLock { recordedUpdatePrivacyChoicesCalls }
     }
 
     /// One entry per deleteAccount call, holding the authorization code the
@@ -302,6 +311,12 @@ final class StubKeptAPI: KeptAPI {
         callLock.withLock { recordedFetchProfileCalls += 1 }
         guard let fetchProfileHandler else { throw UnstubbedCall(endpoint: "fetchProfile") }
         return try await fetchProfileHandler()
+    }
+
+    func updatePrivacyChoices(aiParseAllowed: Bool?, usageDataAllowed: Bool?) async throws -> Profile {
+        callLock.withLock { recordedUpdatePrivacyChoicesCalls.append((aiParseAllowed, usageDataAllowed)) }
+        guard let updatePrivacyChoicesHandler else { throw UnstubbedCall(endpoint: "updatePrivacyChoices") }
+        return try await updatePrivacyChoicesHandler(aiParseAllowed, usageDataAllowed)
     }
 
     func deleteReceipt(id: UUID) async throws {
