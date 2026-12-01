@@ -1,5 +1,6 @@
 import { desc, sql } from "drizzle-orm";
 import {
+  boolean,
   char,
   check,
   date,
@@ -50,6 +51,28 @@ export const users = pgTable("users", {
   tokenVersion: integer("token_version").notNull().default(0),
   fiscalYearEndMonth: smallint("fiscal_year_end_month").notNull().default(12),
   fiscalYearEndDay: smallint("fiscal_year_end_day").notNull().default(31),
+  /**
+   * The person's two privacy choices (2026-12-01, docs/DECISIONS.md that
+   * date): whether their receipt text may go to Anthropic for vendor and
+   * payment suggestions (App Review Guideline 5.1.2(i)), and whether their
+   * usage events may be recorded (5.1.1(ii)). Stored here, not on a device,
+   * so the iOS and web clients agree.
+   *
+   * Three states, and the third is the point: true (allowed), false
+   * (declined), null (never asked). Null is not a soft "no" to be defaulted
+   * away - it is what tells a client to put the question in front of the
+   * person - but every gate treats anything other than true as no.
+   * domain/privacyChoices.ts holds the reading.
+   *
+   * `*_decided_at` is stamped by `PATCH /api/me` whenever the matching
+   * choice is set, so a record says when the person last said so.
+   */
+  aiParseAllowed: boolean("ai_parse_allowed"),
+  aiParseDecidedAt: timestamp("ai_parse_decided_at", { withTimezone: true }),
+  usageDataAllowed: boolean("usage_data_allowed"),
+  usageDataDecidedAt: timestamp("usage_data_decided_at", {
+    withTimezone: true,
+  }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

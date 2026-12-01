@@ -71,6 +71,13 @@
       "when": 1788275244841,
       "tag": "0009_reviewed-fields-and-options",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796144120518,
+      "tag": "0010_privacy-choices",
+      "breakpoints": true
     }
   ]
 }
