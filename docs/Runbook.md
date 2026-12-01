@@ -96,6 +96,8 @@ Ship the commit that is on `main`; the VM builds from the repository, not from t
 
 **Migrations do not run on deploy** unless you pass `--migrate`, and then they run from the image being deployed, before the swap. See §2.
 
+⚠ **The 2026-12-01 privacy-choices batch has an order.** A fresh verified backup (§4); migration `0010_privacy-choices.sql` **before** the deploy, from the laptop against the direct Neon endpoint (§2), verified by reading `drizzle.__drizzle_migrations` (11 rows) and `\d users` (four new columns), never from the command's output - the deployed build names its columns and ignores the new ones, while the new build fails without them; then the server; then Pages; then the TestFlight build. Expect on the first boot a `Pruned N user_events row(s) received before ...` line: the server now prunes events older than 180 days by itself (spec §5). Until each person answers the new privacy questions, the parse sweep sends nothing for them and their usage events are not recorded - that is the gate working, not an outage.
+
 ⚠ **The 2026-10-31 batch had an order too.** No migration. Server first, then Pages, then a TestFlight build. Until the phones update, a swipe on a withheld row answers 409 `amounts_need_review` with its message, which is the guard working.
 
 *Until 2026-10-02 this section read `fly deploy` from `server/`. The Fly app and `server/fly.toml` were removed on 2026-11-21, so there is no Fly fallback and the Fly commands in this file are history.*
