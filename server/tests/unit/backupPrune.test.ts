@@ -243,6 +243,39 @@ describe("reconcileAccounts", () => {
     expect(plan.added).toEqual([entry]);
   });
 
+  it("schedules a deleted user who never had an image, known only from the last green run", () => {
+    // The 2026-12-01 change: nothing on disk names GONE - no mirror
+    // directory, no ledger line - and the last green run's list is enough.
+    const plan = reconcile({
+      held: [KEPT],
+      lastGreenUsers: [GONE, KEPT],
+      restored: [KEPT],
+    }) as AccountPlan;
+    expect(plan.added).toEqual([entry]);
+  });
+
+  it("still schedules from the disk a user the last green run never saw", () => {
+    // Signed up, uploaded and deleted between two green runs: mirrored, so
+    // held, but absent from the list. The union keeps the old behaviour.
+    const plan = reconcile({
+      held: [GONE, KEPT],
+      lastGreenUsers: [KEPT],
+      restored: [KEPT],
+    }) as AccountPlan;
+    expect(plan.added).toEqual([entry]);
+  });
+
+  it("does not let an imageless user's list widen a refusal", () => {
+    // Every listed user gone at once is still a refusal, never a schedule of
+    // everyone - images or not.
+    const outcome = reconcile({
+      held: [],
+      lastGreenUsers: [GONE, KEPT],
+      restored: [randomUUID()],
+    });
+    expect(outcome).toMatchObject({ refused: expect.stringContaining("all 2 known user(s)") });
+  });
+
   it("counts entries already pending as known, so a due prune cannot slip past", () => {
     const outcome = reconcile({
       pending: [entry],
@@ -403,6 +436,72 @@ describe("a prune, on disk", () => {
     expectPruned();
     expectSurvivors();
     expect(log.warnings.join()).toContain(`Pruned deleted account ${GONE}`);
+  });
+
+  it("schedules and prunes an account that never had an image: its dumps only, every image kept", async () => {
+    // No directory and no ledger line name this user; only the last green
+    // run's list does. GONE and KEPT are both still in the users table here,
+    // so whatever happens below happens because of the imageless user alone.
+    const imageless = "22222222-3333-4444-8555-666666666666";
+    const assessImageless = async (now: Date, pending: PendingPrune[]) => {
+      const outcome = await assessDeletedAccounts({
+        localDir,
+        destination: DESTINATION,
+        pending,
+        lastGreenUsers: [imageless, GONE, KEPT],
+        restoredUsers: [GONE, KEPT],
+        dumpKey: dumpKey(newest),
+        now,
+      });
+      if ("refused" in outcome) {
+        throw new Error(outcome.refused);
+      }
+      return outcome;
+    };
+    const ledgerBefore = readFileSync(ledgerPath(), "utf8");
+
+    // The first run to see them gone: scheduled, noticed, nothing removed.
+    const scheduled = await applyAccountPlan(
+      await assessImageless(boundary, []),
+      context(),
+      boundary,
+    );
+    const imagelessEntry = { userId: imageless, firstSeenAt: dumpSeen() };
+    expect(scheduled).toEqual([imagelessEntry]);
+    expect(pendingFile()).toBe(`${imageless}\t${dumpSeen()}\n`);
+    expect(readFileSync(join(localDir, NOTICE_FILE), "utf8")).toBe(`${NOTICE_TEXT}\n`);
+    expectNothingRemoved();
+
+    // Past the window: every dump and manifest from before they were first
+    // seen gone may hold them and goes, off-site and local. Here that is all
+    // but `newest`, the dump that proved them gone. Every image of both other
+    // users, and the ledger, are exactly as they were.
+    const at = new Date(new Date(dumpSeen()).getTime() + 31 * DAY_MS);
+    const remaining = await applyAccountPlan(
+      await assessImageless(at, [imagelessEntry]),
+      context(),
+      at,
+    );
+    expect(remaining).toEqual([]);
+    expect(log.failures).toEqual([]);
+    for (const day of [before, boundary, after]) {
+      for (const key of [dumpKey(day), manifestKey(day)]) {
+        expect(local(key), key).toBe(false);
+        expect(transport.objects.has(offsite(key)), key).toBe(false);
+      }
+    }
+    for (const key of [dumpKey(newest), manifestKey(newest)]) {
+      expect(local(key), key).toBe(true);
+      expect(transport.objects.has(offsite(key)), key).toBe(true);
+    }
+    for (const key of [...gone, ...kept]) {
+      expect(local(join("images", key)), key).toBe(true);
+      expect(transport.objects.has(offsite(`images/mirror/${key}`)), key).toBe(true);
+    }
+    expect(readFileSync(ledgerPath(), "utf8")).toBe(ledgerBefore);
+    expect(log.warnings.join()).toContain(
+      `Pruned deleted account ${imageless}: 0 image(s) off-site`,
+    );
   });
 
   it("keeps the dump taken at firstSeenAt: the boundary is the first one without them", async () => {

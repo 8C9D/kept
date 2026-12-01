@@ -215,6 +215,66 @@ describe("pruning a deleted account", SLOW, () => {
     });
   });
 
+  /**
+   * The account that never uploaded an image (2026-12-01). It leaves no mirror
+   * directory and no ledger line, so the disk never knew it, and until this
+   * change its deletion was never noticed and its rows stayed in every old dump
+   * for good. The last green run's user list is what sees it go.
+   */
+  it("schedules and prunes an account that never had an image, keeping every image", async () => {
+    const { images } = await world.seed();
+    const carol = await world.seedUser("carol");
+    const oldest = await greenAt(36);
+    const older = await greenAt(34);
+
+    // The premise, read off disk: the run knew her, the dumps hold her, and
+    // nothing image-shaped names her anywhere.
+    expect(world.readJson("last-success.json").userIds).toContain(carol.id);
+    expect(await dumpNames(oldest, carol.id)).toBe(true);
+    expect(readdirSync(localPath("images"))).not.toContain(carol.id);
+    expect(readFileSync(ledgerPath(), "utf8")).not.toContain(carol.id);
+
+    await world.deleteAccount(carol.id);
+
+    // Day 0: scheduled at the stamp of the first dump without her, and noticed.
+    const boundary = await greenAt(31);
+    expect(await dumpNames(boundary, carol.id)).toBe(false);
+    expect(pendingFile()).toBe(`${carol.id}\t${stampOf(boundary)}\n`);
+    expect(readFileSync(localPath(NOTICE_FILE), "utf8")).toBe(`${NOTICE_TEXT}\n`);
+
+    // Day 29: nothing moves.
+    rmSync(localPath(NOTICE_FILE));
+    const dayTwentyNine = await greenAt(2);
+    expect(pendingFile()).toBe(`${carol.id}\t${stampOf(boundary)}\n`);
+    for (const key of [oldest, older, boundary, dayTwentyNine]) {
+      await expectHeld(key);
+      await expectHeld(manifestOf(key));
+    }
+
+    // Day 31, the real clock: the dumps and manifests that held her go,
+    // off-site and local; everything from the boundary on stays, and so does
+    // every image, since none of them was hers.
+    const dayThirtyOne = await expectGreenNow();
+    for (const key of [boundary, dayTwentyNine, dayThirtyOne]) {
+      await expectHeld(key);
+      await expectHeld(manifestOf(key));
+      expect(await dumpNames(key, carol.id), key).toBe(false);
+    }
+    for (const key of [oldest, older, manifestOf(oldest), manifestOf(older)]) {
+      await expectGone(key);
+    }
+    for (const image of images) {
+      await expectImageHeld(image);
+    }
+    expect(pendingFile()).toBe("");
+    expect(world.readJson("last-run.json").ok).toBe(true);
+    expect(world.readJson("last-run.json").warnings.join()).toContain(
+      `Pruned deleted account ${carol.id}: 0 image(s) off-site`,
+    );
+    const stored = await world.objectKeys(world.backupBucket);
+    expect(stored.filter((key) => key.startsWith("pg/"))).toHaveLength(3);
+  });
+
   it("cancels when the user reappears, even past the date, and prunes nothing", async () => {
     const { alice, aliceImages, bobImages, oldest, older } = await worldWithDeletion();
     const boundary = await greenAt(32);

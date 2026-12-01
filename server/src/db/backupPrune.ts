@@ -55,11 +55,17 @@ import type { BackupTransport } from "./backupTransport.js";
  * leaves the inventory whole for the next run, which starts again from the top
  * and finds the finished deletes already absent, and absence is success.
  *
+ * A user who never had an image is noticed too (2026-12-01): they leave no
+ * directory and no ledger line, but they are in the user list the last green
+ * run recorded in `last-success.json`, and vanishing from that list is enough.
+ * Their prune is the dumps and manifests from before they were gone; there are
+ * no images to delete. The one case still invisible is a directory whose
+ * `last-success.json` predates that list, where the disk is all there is.
+ *
  * ⚠ What this does NOT reach, because no inventory of it exists here: the
  * hand-run backups from before this job (`pg/kept-YYYYMMDD-manual-*.dump` and
- * `images/{date}/...` off-site, `kept-prod-*.dump` and `images-{date}/` locally),
- * and a user who never had an image, who leaves no directory and no ledger line
- * to notice vanishing. Neither can be pruned from here: both need a person.
+ * `images/{date}/...` off-site, `kept-prod-*.dump` and `images-{date}/` locally).
+ * Those need a person.
  */
 
 /** The owner's ruling (2026-10-31): long enough to notice, short enough to mean it. */
@@ -195,7 +201,10 @@ export function reconcileAccounts(input: {
   pending: readonly PendingPrune[];
   /** Who the backup holds anything for: mirror directories and ledger owners. */
   held: ReadonlySet<string>;
-  /** The users of the last green run, from `last-success.json`, if it has them. */
+  /**
+   * The users of the last green run, from `last-success.json`, if it has them:
+   * the baseline for the refusals, and - with `held` - who can be scheduled.
+   */
   lastGreenUsers?: readonly string[] | undefined;
   restoredUsers: ReadonlySet<string>;
   /** The stamp of this run's dump, as an instant. */
@@ -223,9 +232,18 @@ export function reconcileAccounts(input: {
     };
   }
 
+  // Who can be scheduled: every user of the last green run, images or not,
+  // and everyone the backup holds images for. The run's user list is what
+  // sees an account that never uploaded an image - it leaves no directory and
+  // no ledger line, so the disk alone never noticed it go (2026-12-01). The
+  // disk stays in the union for a user who signed up, uploaded and was deleted
+  // between two green runs, and for a directory whose last-success.json
+  // predates the list. Neither source can widen the refusals above: they are
+  // decided first, on `known`, exactly as before.
+  const candidates = new Set([...(lastGreenUsers ?? []), ...held]);
   const stillGone = pending.filter((entry) => !restoredUsers.has(entry.userId));
   return {
-    added: [...held]
+    added: [...candidates]
       .filter((userId) => !restoredUsers.has(userId) && !pendingIds.has(userId))
       .sort()
       .map((userId) => ({ userId, firstSeenAt: seenAt })),
