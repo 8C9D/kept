@@ -62,6 +62,13 @@ final class EventLogger {
     /// confirmed it (rule 4). Closed by default: the app starts knowing
     /// nothing about the choice.
     private(set) var isRecordingAllowed: Bool
+    /// Moves on every time the gate closes - a withdrawal, and every
+    /// sign-out, which closes it (`PrivacyChoicesStore.clear`). A batch is
+    /// stamped with it when taken off the queue and may be put back only
+    /// under the same one: an open gate alone is not enough, because it
+    /// may be the NEXT account's yes, and a batch put back under it would
+    /// be posted with that account's token.
+    private var generation = 0
 
     init(
         api: any KeptAPI,
@@ -98,6 +105,7 @@ final class EventLogger {
     func setRecordingAllowed(_ allowed: Bool) {
         isRecordingAllowed = allowed
         if !allowed {
+            generation += 1
             queue.removeAll()
         }
     }
@@ -154,6 +162,7 @@ final class EventLogger {
         while isRecordingAllowed {
             let batch = queue.dequeueBatch()
             if batch.isEmpty { return }
+            let takenUnder = generation
             do {
                 try await api.postEvents(PostEventsRequest(batch))
             } catch APIError.network {
@@ -165,9 +174,11 @@ final class EventLogger {
                 // not a loop (rule 1: never retry aggressively) - the next
                 // *trigger* (threshold, backgrounding, connectivity
                 // return) is what tries again.
-                // Unless the choice was withdrawn while this batch was
-                // out: then it is dropped with the rest (rule 4).
-                if isRecordingAllowed {
+                // Unless the gate closed while this batch was out - a
+                // withdrawal, or a sign-out, possibly followed by another
+                // account's sign-in that opened it again: then it is
+                // dropped with the rest (rule 4, `generation`).
+                if isRecordingAllowed, takenUnder == generation {
                     queue.requeueFront(batch)
                 }
                 return

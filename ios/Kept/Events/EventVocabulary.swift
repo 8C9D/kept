@@ -15,7 +15,6 @@ import Foundation
 /// side.
 enum EventAction: String, Encodable, Equatable {
     case signIn = "sign_in"
-    case signOut = "sign_out"
     case captureStarted = "capture_started"
     case captureCompleted = "capture_completed"
     case captureCancelled = "capture_cancelled"
@@ -39,11 +38,16 @@ enum EventAction: String, Encodable, Equatable {
     case exportFailed = "export_failed"
     // `account_deleted` is in the server's vocabulary but nothing on this
     // client emits it (2026-08-28 brief covers 20 actions plus
-    // field_edited/suggestion_*; account_deleted is not among them). It
-    // would also race the same way SessionController.signOut()'s event
-    // does - the session that authenticates the POST is gone by the time
-    // deletion completes - which is one more reason not to reach for it
-    // here.
+    // field_edited/suggestion_*; account_deleted is not among them): the
+    // session that authenticates the POST is gone by the time deletion
+    // completes.
+    //
+    // `sign_out` is in the server's vocabulary too, and this client stopped
+    // emitting it on 2026-12-01. A sign-out closes the usage-data gate and
+    // empties the queue in the same moment it clears the token
+    // (`PrivacyChoicesStore.clear`, EventLogger rule 4), so the event could
+    // only ever be dropped; sending it first would mean holding the
+    // sign-out on a network round trip.
 }
 
 /// Which receipt field an action concerns. Matches

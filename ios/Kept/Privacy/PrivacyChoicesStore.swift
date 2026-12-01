@@ -127,6 +127,10 @@ final class PrivacyChoicesStore: ObservableObject {
                 return
             }
             loadState = .loaded(privacy)
+            // The server's answer is now on screen, so an older "wasn't
+            // saved" no longer describes anything; left up, it would also
+            // keep the one-time screen from ever finishing.
+            clearSaveFailure()
         } catch {
             guard startedAt == revision else { return }
             if choices == nil {
@@ -145,10 +149,12 @@ final class PrivacyChoicesStore: ObservableObject {
     /// leaves the confirmed choices as they were and states why.
     @discardableResult
     func save(aiParse: Bool?, usageData: Bool?) async -> Bool {
-        guard !isSaving, aiParse != nil || usageData != nil else { return false }
+        guard !isSaving else { return false }
+        // Before the early return below too: a save with nothing in it is
+        // a new attempt, and the last one's failure is not its answer.
+        clearSaveFailure()
+        guard aiParse != nil || usageData != nil else { return false }
         isSaving = true
-        saveFailure = nil
-        failedRequest = nil
         defer { isSaving = false }
 
         let startedAt = revision
@@ -188,18 +194,46 @@ final class PrivacyChoicesStore: ObservableObject {
         return await save(aiParse: failedRequest.aiParse, usageData: failedRequest.usageData)
     }
 
+    /// The one-time screen's Continue (and its Try again): sends whichever
+    /// answer differs from what the server already holds - so an answer
+    /// given elsewhere keeps the moment it was given - and says whether the
+    /// screen is done: both answers confirmed and nothing left to send.
+    ///
+    /// Nothing left to send counts as done, which matters after a failed
+    /// save: if a re-read meanwhile brought the same answers back from the
+    /// server, there is nothing to retry, and the screen must not wait on a
+    /// save that will never run.
+    func submitChoices(aiParse: Bool, usageData: Bool) async -> Bool {
+        let confirmed = choices
+        let aiParseChange = confirmed?.aiParse == aiParse ? nil : aiParse
+        let usageDataChange = confirmed?.usageData == usageData ? nil : usageData
+        if aiParseChange != nil || usageDataChange != nil {
+            guard await save(aiParse: aiParseChange, usageData: usageDataChange) else { return false }
+        } else {
+            clearSaveFailure()
+        }
+        return choices?.isComplete == true
+    }
+
     private func fail(_ reason: String, aiParse: Bool?, usageData: Bool?) {
         saveFailure = "Your choice wasn't saved. \(reason)"
         failedRequest = (aiParse, usageData)
     }
 
+    private func clearSaveFailure() {
+        saveFailure = nil
+        failedRequest = nil
+    }
+
     // MARK: - Signing out
 
     /// Forgets everything, closing both gates. Wired to every sign-out.
+    /// Setting `loadState` is what closes the event logger's gate, which
+    /// empties its queue and moves its generation on, so a batch of this
+    /// person's still in flight is never put back for the next one.
     func clear() {
         revision += 1
-        saveFailure = nil
-        failedRequest = nil
+        clearSaveFailure()
         loadState = .notLoaded
     }
 }

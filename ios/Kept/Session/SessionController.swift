@@ -206,8 +206,11 @@ final class SessionController: ObservableObject {
             try tokenStore.save(response.token)
             state = .signedIn
             // Logged with a session already saved, so the batch this
-            // lands in has a real token to post with - the mirror-image
-            // race signOut() below accepts losing.
+            // lands in has a real token to post with. A fresh sign-in
+            // comes before this person's privacy choices have loaded, so
+            // the closed usage-data gate drops it (EventLogger rule 4); it
+            // is recorded only on a renewal, below, where the choices are
+            // already known.
             eventLogger.log(.signIn)
             settleUnconfirmedDeletion(signedInAs: response.user.id)
             onSignedIn?()
@@ -352,21 +355,16 @@ final class SessionController: ObservableObject {
         }
     }
 
-    /// User-initiated sign-out from the Home menu. `sign_out` is logged
-    /// only here, not from `handleSessionRejected()` or account deletion's
-    /// own sign-out - an expired session and a destroyed account are not
-    /// what the vocabulary means by a person choosing to sign out.
+    /// User-initiated sign-out, from the Home menu or the privacy choices
+    /// screen.
     ///
-    /// ⚠ A real, accepted race: the event is queued before the token is
-    /// cleared below so it has its best chance of posting with a still-
-    /// valid session, but EventLogger's queue flushes on its own triggers
-    /// (a size threshold, backgrounding, connectivity return) - not
-    /// synchronously with this call - so it can still lose the race and
-    /// go out (or attempt to) after the token is gone. Losing this one
-    /// event to that race is the accepted outcome (spec: "losing
-    /// telemetry is always the acceptable failure"), not a bug to chase.
+    /// Records nothing (2026-12-01). It used to log `sign_out` and accept
+    /// losing it to a race with the token being cleared; since the privacy
+    /// choices, the sign-out closes the usage-data gate and empties the
+    /// event queue in the same moment (`onSignedOut` →
+    /// `PrivacyChoicesStore.clear`), so the event could never be sent, and
+    /// sending it first would hold the sign-out on a network round trip.
     func signOut() {
-        eventLogger.log(.signOut)
         transitionToSignedOut(message: nil)
     }
 

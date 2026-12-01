@@ -5,13 +5,14 @@ import SwiftUI
 /// the facts are the shared contract's, and the web client says the same).
 enum PrivacyCopy {
     static let aiParseTitle = "Suggestions from Anthropic's AI"
-    /// ⚠ The amounts clause is load-bearing: for a receipt imported from a
-    /// PDF, no parser on the device or the server reads amounts from the
-    /// text, so the AI's answer is where they come from
-    /// (server/src/domain/mergedSuggestions.ts, the `pdf-text` rule), and it
-    /// feeds every receipt's date suggestion. An earlier draft said amounts
-    /// were always read on the device, which was false.
-    static let aiParseExplanation = "To suggest the vendor, payment method and date - and, for a receipt from a PDF, the amounts - Kept can send the text read from your receipt and the date you captured it to Anthropic, a US company that runs the Claude AI model. Your receipt images and anything you type are never sent. If you don't allow it, nothing is sent and you fill in those details yourself."
+    /// ⚠ "and amounts" is load-bearing. The AI's amounts reach every
+    /// receipt: on a photographed one the capture screen offers them as
+    /// one-tap chips (`ConfirmReceiptModel.applyServerSuggestions`), and on
+    /// one imported from a PDF they are the only amounts there are - nothing
+    /// on the device or the server reads them from the text
+    /// (server/src/domain/mergedSuggestions.ts, the `pdf-text` rule). It
+    /// feeds every date suggestion too. Two earlier drafts understated this.
+    static let aiParseExplanation = "To suggest receipt details - the vendor, payment method, date and amounts - Kept can send the text read from your receipt and the date you captured it to Anthropic, a US company that runs the Claude AI model. Your receipt images and anything you type are never sent. If you don't allow it, nothing is sent and you fill in those details yourself."
 
     static let usageDataTitle = "Usage data"
     static let usageDataExplanation = "Kept can record which screens and fields you use (never what you type) to see which parts of the app work. It is linked to your account and deleted with it."
@@ -87,16 +88,27 @@ struct PrivacyChoiceSection: View {
 /// Nothing is preselected and Continue waits for both answers. What a
 /// person picks here is only a draft until the PATCH comes back: the screen
 /// closes on the server's confirmation, never on the tap.
+///
+/// It cannot be swiped away, so it carries its own way out: Sign out, the
+/// same act as the menu's. Without it a server that kept refusing the save
+/// would leave the person with no move at all.
 struct PrivacyChoicesView: View {
     @ObservedObject var store: PrivacyChoicesStore
     /// Called once the server has confirmed both answers.
     let onFinished: () -> Void
+    /// The menu's Sign out (`SessionController.signOut`).
+    let onSignOut: () -> Void
 
     @State private var aiParse: Bool?
     @State private var usageData: Bool?
 
-    init(store: PrivacyChoicesStore, onFinished: @escaping () -> Void) {
+    init(
+        store: PrivacyChoicesStore,
+        onSignOut: @escaping () -> Void,
+        onFinished: @escaping () -> Void
+    ) {
         self.store = store
+        self.onSignOut = onSignOut
         self.onFinished = onFinished
         // A question already answered elsewhere (the web, say) shows that
         // answer: it is the person's own, not a default of this screen's.
@@ -158,20 +170,24 @@ struct PrivacyChoicesView: View {
                 }
             }
             .navigationTitle("Your privacy choices")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    // Never disabled, a save in flight included: a save
+                    // that hangs is one of the things this is a way out of,
+                    // and the store discards an answer that lands after a
+                    // sign-out.
+                    Button("Sign out", role: .destructive, action: onSignOut)
+                        .accessibilityIdentifier("privacy.signOut")
+                }
+            }
         }
     }
 
-    /// Sends only what differs from what the server already holds, so an
-    /// answer given elsewhere keeps the moment it was given.
+    /// The store decides what to send and whether that finished the job
+    /// (`PrivacyChoicesStore.submitChoices`); this only closes the screen.
     private func continueTapped() async {
         guard let aiParse, let usageData else { return }
-        let confirmed = store.choices
-        let saved = await store.save(
-            aiParse: confirmed?.aiParse == aiParse ? nil : aiParse,
-            usageData: confirmed?.usageData == usageData ? nil : usageData
-        )
-        // Both already held and nothing to send is finished too.
-        if saved || store.choices?.isComplete == true, store.saveFailure == nil {
+        if await store.submitChoices(aiParse: aiParse, usageData: usageData) {
             onFinished()
         }
     }
