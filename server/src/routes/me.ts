@@ -1,5 +1,6 @@
 import { Hono } from "hono";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { AppleTokenRevoker } from "../auth/appleTokenRevoker.js";
 import type { SessionTokens } from "../auth/session.js";
 import type { Db } from "../db/client.js";
@@ -20,6 +21,7 @@ import {
 } from "../http/validate.js";
 import { sessionAuth, type AuthedEnv } from "../http/sessionAuth.js";
 import { isValidFiscalYearEnd } from "../domain/fiscalPeriod.js";
+import { privacyChoicesOf } from "../domain/privacyChoices.js";
 import { errorSummary } from "../observability/errorSummary.js";
 import {
   isIssuedExportKey,
@@ -76,12 +78,24 @@ export function meRoutes(deps: MeRouteDependencies): Hono<AuthedEnv> {
     }
 
     // Write only what the client asked to change.
-    const changes: Partial<typeof users.$inferInsert> = {};
+    const changes: PgUpdateSetSource<typeof users> = {};
     if (body.fiscalYearEndMonth !== undefined)
       changes.fiscalYearEndMonth = body.fiscalYearEndMonth;
     if (body.fiscalYearEndDay !== undefined)
       changes.fiscalYearEndDay = body.fiscalYearEndDay;
     if (body.displayName !== undefined) changes.displayName = body.displayName;
+    // Each privacy choice carries the moment it was made, stamped by the
+    // database clock, as the row's own created_at is. Re-sending the
+    // same answer re-stamps it: the column records when the person last said
+    // so, which is the fact a consent record has to hold.
+    if (body.aiParseAllowed !== undefined) {
+      changes.aiParseAllowed = body.aiParseAllowed;
+      changes.aiParseDecidedAt = sql`now()`;
+    }
+    if (body.usageDataAllowed !== undefined) {
+      changes.usageDataAllowed = body.usageDataAllowed;
+      changes.usageDataDecidedAt = sql`now()`;
+    }
 
     const updated = await deps.db
       .update(users)
@@ -414,7 +428,12 @@ async function loadUser(db: Db, userId: string) {
   return user;
 }
 
-/** The API shape of a profile; apple_sub stays internal. */
+/**
+ * The API shape of a profile; apple_sub stays internal, and so do the
+ * `*_decided_at` stamps, which are a record for the operator rather than
+ * something a client acts on. `privacy` keeps null distinct from false: a
+ * null is what tells a client to ask (domain/privacyChoices.ts).
+ */
 function profileOf(user: typeof users.$inferSelect) {
   return {
     id: user.id,
@@ -422,5 +441,6 @@ function profileOf(user: typeof users.$inferSelect) {
     email: user.email,
     fiscalYearEndMonth: user.fiscalYearEndMonth,
     fiscalYearEndDay: user.fiscalYearEndDay,
+    privacy: privacyChoicesOf(user),
   };
 }

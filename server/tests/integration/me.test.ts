@@ -1,4 +1,6 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { users } from "../../src/db/schema.js";
 import { createTestHarness } from "../helpers/testApp.js";
 
 const harness = createTestHarness();
@@ -56,5 +58,172 @@ describe("/api/me", () => {
       fiscalYearEndDay: 1,
     });
     expect(response.status).toBe(400);
+  });
+});
+
+/**
+ * The privacy choices (2026-12-01, domain/privacyChoices.ts): `GET` reports
+ * them, `PATCH` sets them, and each one set is stamped with when. Null and
+ * false are different answers here - null is what makes a client ask - so
+ * every assertion below names the exact value, never a falsy one.
+ */
+describe("/api/me privacy choices", () => {
+  let token: string;
+  let userId: string;
+
+  beforeEach(async () => {
+    await harness.resetDatabase();
+    ({ token, userId } = await harness.signIn("privacy-user", "Privacy User"));
+  });
+
+  async function storedRow() {
+    const rows = await harness.db.select().from(users).where(eq(users.id, userId));
+    const row = rows[0];
+    if (row === undefined) {
+      throw new Error("The test user row is gone");
+    }
+    return row;
+  }
+
+  async function profile(as: string = token): Promise<Record<string, unknown>> {
+    const response = await harness.request(as, "GET", "/api/me");
+    expect(response.status).toBe(200);
+    return (await response.json()) as Record<string, unknown>;
+  }
+
+  it("reports both as never asked for a new account, alongside the existing fields", async () => {
+    // The whole body, so a key added or lost is a failure here rather than
+    // something a client discovers.
+    expect(await profile()).toEqual({
+      id: userId,
+      displayName: "Privacy User",
+      email: null,
+      fiscalYearEndMonth: 12,
+      fiscalYearEndDay: 31,
+      privacy: { aiParse: null, usageData: null },
+    });
+    const row = await storedRow();
+    expect(row.aiParseAllowed).toBeNull();
+    expect(row.aiParseDecidedAt).toBeNull();
+    expect(row.usageDataAllowed).toBeNull();
+    expect(row.usageDataDecidedAt).toBeNull();
+  });
+
+  it("sets either choice alone, stamps only that one, and answers the same body GET does", async () => {
+    const response = await harness.request(token, "PATCH", "/api/me", {
+      aiParseAllowed: true,
+    });
+    expect(response.status).toBe(200);
+    const patched = (await response.json()) as Record<string, unknown>;
+    expect(patched.privacy).toEqual({ aiParse: true, usageData: null });
+    expect(patched).toEqual(await profile());
+
+    const afterAi = await storedRow();
+    expect(afterAi.aiParseDecidedAt).toBeInstanceOf(Date);
+    expect(afterAi.usageDataDecidedAt).toBeNull();
+
+    const second = await harness.request(token, "PATCH", "/api/me", {
+      usageDataAllowed: false,
+    });
+    expect(second.status).toBe(200);
+    expect(((await second.json()) as Record<string, unknown>).privacy).toEqual({
+      aiParse: true,
+      usageData: false,
+    });
+    const afterBoth = await storedRow();
+    expect(afterBoth.usageDataAllowed).toBe(false);
+    expect(afterBoth.usageDataDecidedAt).toBeInstanceOf(Date);
+    // Setting the second choice left the first one's record alone.
+    expect(afterBoth.aiParseDecidedAt).toEqual(afterAi.aiParseDecidedAt);
+  });
+
+  it("sets both at once, as the first-run screen does, and leaves the other profile fields alone", async () => {
+    const response = await harness.request(token, "PATCH", "/api/me", {
+      aiParseAllowed: false,
+      usageDataAllowed: true,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      id: userId,
+      displayName: "Privacy User",
+      email: null,
+      fiscalYearEndMonth: 12,
+      fiscalYearEndDay: 31,
+      privacy: { aiParse: false, usageData: true },
+    });
+  });
+
+  it("re-stamps a choice each time it is made, and can change it either way", async () => {
+    await harness.setPrivacy(token, { aiParseAllowed: true });
+    const first = (await storedRow()).aiParseDecidedAt;
+    // A JavaScript Date holds milliseconds; two PATCHes inside one would
+    // read as equal stamps without anything being wrong.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await harness.setPrivacy(token, { aiParseAllowed: false });
+    const second = await storedRow();
+    expect(second.aiParseAllowed).toBe(false);
+    expect(second.aiParseDecidedAt).toBeInstanceOf(Date);
+    expect(second.aiParseDecidedAt!.getTime()).toBeGreaterThan(first!.getTime());
+    await harness.setPrivacy(token, { aiParseAllowed: true });
+    expect((await storedRow()).aiParseAllowed).toBe(true);
+  });
+
+  describe("what PATCH refuses, changing nothing", () => {
+    async function expectRefusedUnchanged(body: unknown) {
+      await harness.setPrivacy(token, { aiParseAllowed: false });
+      const before = await storedRow();
+      const response = await harness.request(token, "PATCH", "/api/me", body);
+      expect(response.status).toBe(400);
+      expect(await storedRow()).toEqual(before);
+    }
+
+    it("refuses an unknown key beside a valid choice", async () => {
+      await expectRefusedUnchanged({ aiParseAllowed: true, aiParse: true });
+    });
+
+    it("refuses the GET shape sent back as a PATCH", async () => {
+      // A plausible client mistake: echoing `privacy` rather than naming the
+      // writable fields. Strict means it is a 400, not a silent no-op.
+      await expectRefusedUnchanged({ privacy: { aiParse: true, usageData: true } });
+    });
+
+    it.each([
+      ["a string", "true"],
+      ["a number", 1],
+      ["null, which would mean un-asking", null],
+      ["an object", { allowed: true }],
+    ])("refuses %s where a boolean belongs", async (_label, value) => {
+      await expectRefusedUnchanged({ aiParseAllowed: value });
+      await expectRefusedUnchanged({ usageDataAllowed: value });
+    });
+
+    it("refuses a body naming a user id, top-level or as a choice's owner", async () => {
+      // A consent given for somebody else is the one thing this endpoint must
+      // never record. The id is a real, live account's.
+      const other = await harness.signIn("privacy-other");
+      await expectRefusedUnchanged({ aiParseAllowed: true, userId: other.userId });
+      await expectRefusedUnchanged({ aiParseAllowed: true, user_id: other.userId });
+      await expectRefusedUnchanged({ aiParseAllowed: true, id: other.userId });
+      expect(await profile(other.token)).toMatchObject({
+        id: other.userId,
+        privacy: { aiParse: null, usageData: null },
+      });
+    });
+
+    it("refuses an empty body: a choice has to be made to be recorded", async () => {
+      await expectRefusedUnchanged({});
+    });
+  });
+
+  it("sets only the session's own account's choices", async () => {
+    const other = await harness.signIn("privacy-neighbour");
+    await harness.setPrivacy(token, { aiParseAllowed: true, usageDataAllowed: true });
+    expect(await profile(other.token)).toMatchObject({
+      privacy: { aiParse: null, usageData: null },
+    });
+    await harness.setPrivacy(other.token, { aiParseAllowed: false });
+    expect(await profile()).toMatchObject({
+      privacy: { aiParse: true, usageData: true },
+    });
   });
 });

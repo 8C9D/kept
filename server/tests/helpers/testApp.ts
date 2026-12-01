@@ -56,6 +56,17 @@ export interface TestHarness {
     appleSub: string,
     displayName?: string,
   ): Promise<{ token: string; userId: string }>;
+  /**
+   * Sets the session user's privacy choices through the real
+   * `PATCH /api/me` (2026-12-01). Every new account starts with both
+   * never-asked, which the parse route, the parse sweep and the events route
+   * all treat as no - so a test that exercises one of those paths states its
+   * consent here rather than inheriting one.
+   */
+  setPrivacy(
+    token: string,
+    choices: { aiParseAllowed?: boolean; usageDataAllowed?: boolean },
+  ): Promise<void>;
   /** GET/POST/PATCH/DELETE with a session token attached. */
   request(
     token: string | null,
@@ -140,6 +151,15 @@ export function createTestHarness(
         user: { id: string };
       };
       return { token: body.token, userId: body.user.id };
+    },
+
+    async setPrivacy(token, choices) {
+      const response = await this.request(token, "PATCH", "/api/me", choices);
+      if (response.status !== 200) {
+        throw new Error(
+          `Test privacy PATCH failed with status ${response.status}`,
+        );
+      }
     },
 
     async request(
