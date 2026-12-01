@@ -10,7 +10,7 @@ import { describeEventsPrune, pruneExpiredEvents } from "./eventRetention.js";
  * `receipt_images` and does not apply here.
  *
  * Since 2026-12-01 this is no longer how retention is kept: the server
- * prunes by itself once a day (eventRetention.ts, `createEventsPruneJob`),
+ * prunes by itself every hour (eventRetention.ts, `createEventsPruneJob`),
  * because the privacy policy promises the 180 days and a script that refuses
  * production cannot keep a promise about production. This stays for a local
  * database - a restored backup, a long-lived dev database - and runs the

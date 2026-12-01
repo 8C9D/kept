@@ -134,7 +134,7 @@ export function isOccurredAtInBounds(
  * a parse-quality signal across a few months of real use, short enough that
  * the table does not become the thing an accidental full-table read chokes
  * on. Since 2026-12-01 it is also a promise: the privacy policy states it,
- * and the server's daily prune (db/eventRetention.ts) keeps it.
+ * and the server's hourly prune (db/eventRetention.ts) keeps it.
  */
 export const EVENT_RETENTION_DAYS = 180;
 
@@ -142,7 +142,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
  * The oldest `received_at` a `user_events` row may have before the server's
- * daily prune (db/eventRetention.ts), or `npm run events:prune` on a local
+ * hourly prune (db/eventRetention.ts), or `npm run events:prune` on a local
  * database, removes it.
  *
  * Keyed to when the SERVER received the row, not when the event occurred on

@@ -1,5 +1,4 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createDb } from "../../src/db/client.js";
 import {
   consentSkipLine,
   selectProbeRows,
@@ -8,7 +7,6 @@ import {
 import { receipts } from "../../src/db/schema.js";
 import type { LlmSuggestionRecord } from "../../src/domain/llmSuggestions.js";
 import { createTestHarness } from "../helpers/testApp.js";
-import { resolveTestDatabaseUrl } from "../helpers/testDatabase.js";
 
 /**
  * The selections behind `npm run parse-llm-reparse` and `npm run
@@ -17,15 +15,12 @@ import { resolveTestDatabaseUrl } from "../helpers/testDatabase.js";
  * restore of production, so the consent rule has to hold in their SQL too.
  * The scripts run on import and need an API key, so their selections are
  * tested here directly, against the real test database, through the same
- * raw-SQL pool the scripts use.
+ * drizzle handle the scripts pass.
  */
 
 const harness = createTestHarness();
-const { pool } = createDb(resolveTestDatabaseUrl(process.env));
-afterAll(async () => {
-  await pool.end();
-  await harness.close();
-});
+const db = harness.db;
+afterAll(() => harness.close());
 
 const RECORD: LlmSuggestionRecord = {
   model: "earlier-model",
@@ -92,7 +87,7 @@ beforeEach(async () => {
 
 describe("selectReparseRows", () => {
   it("selects only receipts whose owner said yes, and counts the rest its filter matched", async () => {
-    const result = await selectReparseRows(pool);
+    const result = await selectReparseRows(db);
     expect(result.rows.map((row) => row.id)).toEqual([allowed]);
     expect(result.skippedForConsent).toBe(2);
     // The whole row the script reads, so a dropped column is caught here.
@@ -107,7 +102,7 @@ describe("selectReparseRows", () => {
   it("selects nothing and still counts when nobody has said yes", async () => {
     await harness.db.update(receipts).set({ deletedAt: new Date() });
     await insertReceipt((await harness.signIn("consent-query-late")).userId);
-    const result = await selectReparseRows(pool);
+    const result = await selectReparseRows(db);
     expect(result.rows).toEqual([]);
     expect(result.skippedForConsent).toBe(1);
   });
@@ -115,19 +110,19 @@ describe("selectReparseRows", () => {
 
 describe("selectProbeRows", () => {
   it("finds a consenting owner's receipt by its id prefix", async () => {
-    const result = await selectProbeRows(pool, allowed.slice(0, 8));
+    const result = await selectProbeRows(db, allowed.slice(0, 8));
     expect(result.rows.map((row) => row.id)).toEqual([allowed]);
     expect(result.skippedForConsent).toBe(0);
   });
 
   it("refuses a declined owner's receipt even named exactly, and says why", async () => {
-    const result = await selectProbeRows(pool, declined);
+    const result = await selectProbeRows(db, declined);
     expect(result.rows).toEqual([]);
     expect(result.skippedForConsent).toBe(1);
   });
 
   it("refuses a never-asked owner's receipt the same way", async () => {
-    const result = await selectProbeRows(pool, unasked);
+    const result = await selectProbeRows(db, unasked);
     expect(result.rows).toEqual([]);
     expect(result.skippedForConsent).toBe(1);
   });
@@ -135,7 +130,7 @@ describe("selectProbeRows", () => {
   it("splits a prefix matching everyone's receipts by consent", async () => {
     // An empty prefix matches every live receipt: the consenting owner's two
     // live ones are selected, the other two owners' are counted.
-    const result = await selectProbeRows(pool, "");
+    const result = await selectProbeRows(db, "");
     expect(result.rows).toHaveLength(2);
     expect(result.rows.map((row) => row.id)).toContain(allowed);
     expect(result.rows.map((row) => row.id)).not.toContain(declined);

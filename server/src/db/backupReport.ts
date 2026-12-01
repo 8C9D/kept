@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { writeFileAtomically } from "./backupFiles.js";
+import { isUserIdShaped } from "./backupOffsite.js";
 import {
   PENDING_PRUNE_FILE,
   pendingPruneViews,
@@ -123,7 +124,15 @@ export async function writeLastSuccess(
   });
 }
 
-const lastGreenUsersSchema = z.object({ userIds: z.array(z.string()).min(1) });
+/**
+ * Every id must be shaped like a user id. Since 2026-12-01 these ids are not
+ * only a baseline but also who can be scheduled for pruning, and a pending
+ * entry's id ends up in a filesystem path; a record carrying anything else is
+ * treated as unreadable, like any other malformed record here.
+ */
+const lastGreenUsersSchema = z.object({
+  userIds: z.array(z.string().refine(isUserIdShaped)).min(1),
+});
 
 /**
  * The users of the last green run, or undefined when no record says. Unreadable

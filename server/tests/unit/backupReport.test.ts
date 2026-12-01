@@ -186,8 +186,22 @@ describe("the records on disk", () => {
   });
 
   it("keeps the users of a green run where the prune can read them", async () => {
-    await writeLastSuccess(localDir, { ...green, dump: green.dump! }, ["a", "b"]);
-    expect(await readLastGreenUsers(localDir)).toEqual(["a", "b"]);
+    const ids = [
+      "6f3a1c1e-0d4b-4b7e-9a57-2f4b0e3f9a10",
+      "11111111-2222-4333-8444-555555555555",
+    ];
+    await writeLastSuccess(localDir, { ...green, dump: green.dump! }, ids);
+    expect(await readLastGreenUsers(localDir)).toEqual(ids);
+  });
+
+  it("treats a list carrying anything not shaped like a user id as no list", async () => {
+    // These ids can now be scheduled for pruning, and a pending entry's id
+    // becomes a path; a traversal must never get that far.
+    await writeLastSuccess(localDir, { ...green, dump: green.dump! }, [
+      "11111111-2222-4333-8444-555555555555",
+      "../../etc",
+    ]);
+    expect(await readLastGreenUsers(localDir)).toBeUndefined();
   });
 
   it("has no baseline from a record older than the list, or no record at all", async () => {

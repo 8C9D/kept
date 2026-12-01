@@ -1,6 +1,7 @@
-import { and, exists, isNotNull, isNull, eq } from "drizzle-orm";
+import { and, isNotNull, isNull, eq } from "drizzle-orm";
+import { ownerAllowsAiParse } from "../db/aiParseConsentQueries.js";
 import type { Db } from "../db/client.js";
-import { receipts, users } from "../db/schema.js";
+import { receipts } from "../db/schema.js";
 import {
   RECEIPT_PARSE_PROMPT_VERSION,
   type LlmParseFailureRecord,
@@ -23,8 +24,10 @@ import type { OcrFieldSuggestions } from "../domain/ocrSuggestions.js";
  *
  * Only receipts whose owner has said yes to AI suggestions are selected
  * (2026-12-01, Guideline 5.1.2(i); domain/privacyChoices.ts). The rule is in
- * the query itself, a join on `users`, so a receipt of anyone else is never
- * read into this process, let alone sent. A person who has declined or was
+ * the query itself, an EXISTS on `users` shared with every other path that
+ * sends receipt text (`ownerAllowsAiParse`, db/aiParseConsentQueries.ts), so
+ * a receipt of anyone else is never read into this process, let alone sent.
+ * A person who has declined or was
  * never asked keeps `llm_suggestions` null, which is the ordinary "not
  * parsed yet" state: should they say yes later, the next sweep picks those
  * receipts up.
@@ -138,18 +141,15 @@ export async function runLlmParseSweep(
       capturedAt: receipts.capturedAt,
     })
     .from(receipts)
-    // The consent gate (see the file header): an inner join, so a receipt
-    // whose owner's choice is false or null is not in the result at all.
-    // `= true` rather than `IS NOT FALSE`, because never-asked is a no.
-    .innerJoin(
-      users,
-      and(eq(users.id, receipts.userId), eq(users.aiParseAllowed, true)),
-    )
     .where(
       and(
         isNotNull(receipts.ocrRawText),
         isNull(receipts.llmSuggestions),
         isNull(receipts.deletedAt),
+        // The consent gate (see the file header), in the selection itself: a
+        // receipt whose owner's choice is false or null is not in the result
+        // at all. The one shared statement of the rule (aiParseConsentQueries.ts).
+        ownerAllowsAiParse(),
       ),
     )
     .orderBy(receipts.createdAt);
@@ -169,8 +169,9 @@ export async function runLlmParseSweep(
     }
     // The second consent check (file header): the selection above may be
     // minutes old by now. Outside the try below on purpose - a database that
-    // cannot answer this has not said yes, so the sweep stops with nothing
-    // sent rather than counting the row towards a parse failure record.
+    // cannot answer this has not said yes, so the sweep stops before sending
+    // this row (earlier rows may already have gone, each with its own yes)
+    // rather than counting the row towards a parse failure record.
     if (!(await ownerStillAllowsAiParse(deps.db, row.id))) {
       result.withdrawn += 1;
       deps.onRow?.(row, "withdrawn");
@@ -227,10 +228,10 @@ export async function runLlmParseSweep(
 
 /**
  * Whether this receipt's owner says yes to AI suggestions right now: the
- * same rule as the selection's join, asked in SQL for one row immediately
- * before its request. An EXISTS on `users` rather than a value carried from
- * the selection, because the selection's answer is exactly what may have
- * gone stale.
+ * same shared rule as the selection (`ownerAllowsAiParse`), asked again in
+ * SQL for one row immediately before its request, rather than trusting a
+ * value carried from the selection - the selection's answer is exactly what
+ * may have gone stale.
  */
 async function ownerStillAllowsAiParse(
   db: Db,
@@ -239,22 +240,7 @@ async function ownerStillAllowsAiParse(
   const rows = await db
     .select({ id: receipts.id })
     .from(receipts)
-    .where(
-      and(
-        eq(receipts.id, receiptId),
-        exists(
-          db
-            .select({ id: users.id })
-            .from(users)
-            .where(
-              and(
-                eq(users.id, receipts.userId),
-                eq(users.aiParseAllowed, true),
-              ),
-            ),
-        ),
-      ),
-    );
+    .where(and(eq(receipts.id, receiptId), ownerAllowsAiParse()));
   return rows.length > 0;
 }
 
@@ -340,8 +326,13 @@ export function createLlmParseSweep(
         return;
       }
       drain().catch((error) => {
-        // runLlmParseSweep only throws before any parse (the select) or on
-        // a broken query invariant; per-row failures are already contained.
+        // Per-row parse failures are contained inside runLlmParseSweep; it
+        // throws when the selection fails, on a broken query invariant, or
+        // when the consent re-check before a row cannot be answered. That
+        // last one can happen mid-sweep, after earlier rows were already
+        // sent and recorded - each with its owner's yes - and the row it was
+        // asked about is not sent. The next kick or interval run resumes from
+        // whatever is still null.
         console.error("LLM parse sweep did not complete");
         console.error(errorSummary(error));
       });
