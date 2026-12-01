@@ -14,11 +14,17 @@ import { errorSummary } from "../observability/errorSummary.js";
  * refuses every non-local database, so production never pruned at all. A
  * promise kept only by a script nobody can point at production is not kept.
  *
- * So the server prunes by itself, daily (`createEventsPruneJob`, started by
- * the entrypoint beside the parse sweep's interval), and the script stays
- * for local use. Both go through `pruneExpiredEvents` below, so the window,
- * the column it is measured on and the boundary are one piece of code and
- * cannot drift apart.
+ * So the server prunes by itself (`createEventsPruneJob`, started by the
+ * entrypoint beside the parse sweep's interval), and the script stays for
+ * local use. Both go through `pruneExpiredEvents` below, so the window, the
+ * column it is measured on and the boundary are one piece of code and cannot
+ * drift apart.
+ *
+ * Hourly, not daily, because the promise is "up to 180 days" and the
+ * cadence is how far past it a row can get: a row is deleted at the first
+ * run after it crosses the cutoff, so a daily run let rows live to almost
+ * 181 days, and a failed daily run to almost 182. Hourly bounds it at 180
+ * days and an hour, and a failure costs one more hour, not one more day.
  */
 
 export interface EventsPruneResult {
@@ -38,11 +44,18 @@ export async function pruneExpiredEvents(
   now: Date,
 ): Promise<EventsPruneResult> {
   const cutoff = eventRetentionCutoff(now);
-  const deleted = await db
+  // The driver's row count, not a RETURNING list: the first run against a
+  // table that has never been pruned may delete months of rows, and nothing
+  // here needs their ids in memory.
+  const outcome = await db
     .delete(userEvents)
-    .where(lt(userEvents.receivedAt, cutoff))
-    .returning({ id: userEvents.id });
-  return { deleted: deleted.length, cutoff };
+    .where(lt(userEvents.receivedAt, cutoff));
+  if (outcome.rowCount === null) {
+    // pg reports a count for every DELETE; a null would mean the count is
+    // unknown, and reporting it as zero would be a guess written down as fact.
+    throw new Error("The user_events prune ran but the database reported no row count");
+  }
+  return { deleted: outcome.rowCount, cutoff };
 }
 
 /**
@@ -56,8 +69,8 @@ export function describeEventsPrune(result: EventsPruneResult): string {
   );
 }
 
-/** Daily: the window is measured in days, and one DELETE a day keeps it. */
-export const EVENTS_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+/** Hourly - why not daily is in the file header. */
+export const EVENTS_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 
 export interface EventsPruneJob {
   /**
@@ -85,7 +98,7 @@ export function createEventsPruneJob(deps: {
 
   async function runOnce(): Promise<void> {
     if (running) {
-      // One DELETE a day should never take a day; if it ever does, saying so
+      // One DELETE an hour should never take an hour; if it ever does, saying so
       // beats stacking a second one on top of it.
       console.error(
         "user_events prune skipped: the previous run has not finished",
@@ -97,12 +110,12 @@ export function createEventsPruneJob(deps: {
       console.log(describeEventsPrune(await prune(deps.db, now())));
     } catch (error) {
       // Never rethrown: a prune that fails must not take the API down with
-      // it. The next daily run retries from scratch - the rows it missed are
+      // it. The next hourly run retries from scratch - the rows it missed are
       // still past the cutoff - and the failure is loud in the log, through
       // errorSummary because a failed query's message carries its bound
       // parameters.
       console.error(
-        "user_events prune failed; the next daily run retries it:",
+        "user_events prune failed; the next hourly run retries it:",
         errorSummary(error),
       );
     } finally {
@@ -117,7 +130,7 @@ export function createEventsPruneJob(deps: {
       }
       void runOnce();
       timer = setInterval(() => void runOnce(), EVENTS_PRUNE_INTERVAL_MS);
-      // Unref'd for the sweep timer's reason (index.ts): a daily interval
+      // Unref'd for the sweep timer's reason (index.ts): an hourly interval
       // must never be the only thing holding the process open.
       timer.unref();
     },

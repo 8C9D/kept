@@ -11,11 +11,11 @@ import { createTestHarness } from "../helpers/testApp.js";
 
 /**
  * `user_events` retention (2026-12-01): the privacy policy promises 180
- * days, and the server now keeps that promise itself, daily, instead of
+ * days, and the server now keeps that promise itself, hourly, instead of
  * relying on a script that refuses production. What is pinned here: the
  * boundary, measured on `received_at`; that a run reports one line with a
  * count and nothing from a row; and that a failing run is logged, never
- * thrown, and simply tried again the next day.
+ * thrown, and simply tried again the next hour.
  */
 
 const harness = createTestHarness();
@@ -63,8 +63,26 @@ async function remainingAges(): Promise<number[]> {
 }
 
 describe("pruneExpiredEvents", () => {
-  it("is the shared 180-day window", () => {
+  it("is the shared 180-day window, enforced hourly", () => {
     expect(EVENT_RETENTION_DAYS).toBe(180);
+    // The cadence is how far past "up to 180 days" a row can live: an hour,
+    // not the day a daily run allowed.
+    expect(EVENTS_PRUNE_INTERVAL_MS).toBe(60 * 60 * 1000);
+  });
+
+  it("deletes a row within one run of it crossing the cutoff", async () => {
+    // 180 days and 30 minutes old: past the window, and gone at the very next
+    // hourly run - the longest any row can outlive the promise is one interval.
+    await harness.db.insert(userEvents).values({
+      userId: owners[0]!,
+      occurredAt: daysBefore(180),
+      receivedAt: new Date(daysBefore(180).getTime() - 30 * 60 * 1000),
+      client: "ios",
+      action: "confirm_opened",
+    });
+    const result = await pruneExpiredEvents(harness.db, NOW);
+    expect(result.deleted).toBe(1);
+    expect(await harness.db.select().from(userEvents)).toHaveLength(0);
   });
 
   it("deletes rows received more than 180 days ago, keeps 180 and 179, for every owner", async () => {
@@ -93,7 +111,7 @@ describe("pruneExpiredEvents", () => {
   });
 });
 
-describe("the daily prune job", () => {
+describe("the hourly prune job", () => {
   it("reports one line with the count and the cutoff, and nothing from a row", async () => {
     await insertEventsAged(181, 10);
     const lines: string[] = [];
@@ -112,7 +130,7 @@ describe("the daily prune job", () => {
     expect(await remainingAges()).toEqual([10, 10]);
   });
 
-  it("logs a failed run, never throws, and tries again the next day", async () => {
+  it("logs a failed run, never throws, and tries again the next hour", async () => {
     vi.useFakeTimers();
     const errors: string[] = [];
     const logs: string[] = [];
@@ -136,11 +154,11 @@ describe("the daily prune job", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(calls).toBe(1);
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain("user_events prune failed; the next daily run retries it");
+    expect(errors[0]).toContain("user_events prune failed; the next hourly run retries it");
     expect(errors[0]).toContain("connection terminated unexpectedly");
     expect(logs).toEqual([]);
 
-    // Nothing more until a day has passed...
+    // Nothing more until an hour has passed...
     await vi.advanceTimersByTimeAsync(EVENTS_PRUNE_INTERVAL_MS - 1);
     expect(calls).toBe(1);
     // ...and then the retry, which succeeds and says so.
@@ -155,7 +173,7 @@ describe("the daily prune job", () => {
     expect(calls).toBe(2);
   });
 
-  it("keeps running daily after failures that keep happening, and starts only once", async () => {
+  it("keeps running hourly after failures that keep happening, and starts only once", async () => {
     vi.useFakeTimers();
     vi.spyOn(console, "error").mockImplementation(() => {});
     let calls = 0;
