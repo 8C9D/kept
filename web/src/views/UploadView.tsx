@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeptApi } from "../api.js";
+import type { UploadGate } from "../privacy.js";
 import { LatestRequest } from "../requests.js";
 import {
   settleQueuedFile,
@@ -102,11 +103,27 @@ export function useUploadQueue(
   return { queue, busy, handleFiles };
 }
 
-export function UploadView({ uploads }: { uploads: UploadQueueHandle }) {
+/**
+ * `gate` (2026-12-01): an upload creates receipts whose text the server may
+ * send to Anthropic, so the drop zone exists only once the person's privacy
+ * choices are loaded and made (privacy.ts's `uploadGate`). `aiSuggestions`
+ * is whether they allowed that - it decides what this screen promises about
+ * suggestions, because with it off a PDF's fields arrive empty: no parser of
+ * this client's or the server's reads amounts out of PDF text without the
+ * model.
+ */
+export function UploadView({
+  uploads,
+  gate,
+  aiSuggestions,
+  onRetryPrivacy,
+}: {
+  uploads: UploadQueueHandle;
+  gate: UploadGate;
+  aiSuggestions: boolean;
+  onRetryPrivacy: () => void;
+}) {
   const { queue, busy, handleFiles } = uploads;
-  const [dragging, setDragging] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
-
   const created = queue.filter((f) => isOutcome(f, "created")).length;
 
   return (
@@ -114,49 +131,24 @@ export function UploadView({ uploads }: { uploads: UploadQueueHandle }) {
       <h2>Upload the backlog</h2>
       <p className="muted">
         Drop emailed PDFs or photos; each becomes a pending receipt to work
-        through in the confirm queue. A PDF with a text layer is read here
-        in the browser, so its vendor, date and amounts are usually
-        suggested for you by the time you get to it - they are still
-        suggestions, and nothing is saved until you confirm. The purchase
-        date is set to today - correct it when you confirm.
+        through in the confirm queue.{" "}
+        {aiSuggestions
+          ? "A PDF with a text layer is read here in the browser, and its " +
+            "text goes to Anthropic's AI for suggestions, so its vendor, " +
+            "date and amounts are usually suggested for you by the time you " +
+            "get to it - they are still suggestions, and nothing is saved " +
+            "until you confirm."
+          : "Suggestions from Anthropic's AI are off (see Privacy), so " +
+            "nothing is suggested for an upload - you fill in its fields " +
+            "when you confirm."}{" "}
+        The purchase date is set to today - correct it when you confirm.
       </p>
 
-      <div
-        className={`dropzone ${dragging ? "dragging" : ""}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          handleFiles([...e.dataTransfer.files]);
-        }}
-      >
-        <p>
-          Drop JPEG, PNG or PDF files here, or{" "}
-          <button
-            className="link"
-            onClick={() => fileInput.current?.click()}
-            disabled={busy}
-          >
-            choose files
-          </button>
-          .
-        </p>
-        <input
-          ref={fileInput}
-          type="file"
-          multiple
-          accept="image/jpeg,image/png,application/pdf"
-          hidden
-          onChange={(e) => {
-            handleFiles([...(e.target.files ?? [])]);
-            e.target.value = "";
-          }}
-        />
-      </div>
+      {gate.state === "open" ? (
+        <Dropzone busy={busy} onFiles={handleFiles} />
+      ) : (
+        <UploadGateNotice gate={gate} onRetry={onRetryPrivacy} />
+      )}
 
       {queue.length > 0 && (
         <>
@@ -175,6 +167,88 @@ export function UploadView({ uploads }: { uploads: UploadQueueHandle }) {
       )}
     </section>
   );
+}
+
+function Dropzone({
+  busy,
+  onFiles,
+}: {
+  busy: boolean;
+  onFiles: (files: File[]) => void;
+}) {
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  return (
+    <div
+      className={`dropzone ${dragging ? "dragging" : ""}`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        onFiles([...e.dataTransfer.files]);
+      }}
+    >
+      <p>
+        Drop JPEG, PNG or PDF files here, or{" "}
+        <button
+          className="link"
+          onClick={() => fileInput.current?.click()}
+          disabled={busy}
+        >
+          choose files
+        </button>
+        .
+      </p>
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        accept="image/jpeg,image/png,application/pdf"
+        hidden
+        onChange={(e) => {
+          onFiles([...(e.target.files ?? [])]);
+          e.target.value = "";
+        }}
+      />
+    </div>
+  );
+}
+
+/**
+ * In the drop zone's place until the privacy choices are known and made.
+ * A failed load says so and offers the retry; it never falls back to an
+ * open drop zone, because not knowing the choice is not having it.
+ */
+function UploadGateNotice({
+  gate,
+  onRetry,
+}: {
+  gate: Exclude<UploadGate, { state: "open" }>;
+  onRetry: () => void;
+}) {
+  switch (gate.state) {
+    case "waiting":
+      return <p className="empty-state">Checking your privacy choices…</p>;
+    case "undecided":
+      return (
+        <p className="empty-state">
+          Make your privacy choices first, then drop files here.
+        </p>
+      );
+    case "failed":
+      return (
+        <p className="error" role="alert">
+          Uploading waits until your privacy choices load: {gate.detail}{" "}
+          <button className="link" onClick={onRetry}>
+            Try again
+          </button>
+        </p>
+      );
+  }
 }
 
 function isOutcome(file: QueuedFile, state: string): boolean {

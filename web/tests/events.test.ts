@@ -1,14 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import { EventQueue, attachLifecycleFlush } from "../src/events.js";
+import {
+  EventLogger,
+  EventQueue,
+  attachLifecycleFlush,
+  type EventLoggerDeps,
+} from "../src/events.js";
 import type { UserEvent } from "../src/types.js";
 
 /**
- * events.ts's own split - a pure `EventQueue` (transport injected) and a
- * thin `attachLifecycleFlush` DOM-wiring layer with its targets injected
- * too - exists so this file needs no jsdom or real browser, matching every
- * other test in this client. `configureEventLogging`/`logEvent`/the real
- * `fetch`-based transport touch `document`/`window`/the network by design
- * and are exercised by the live click-through instead (CLAUDE.md's
+ * events.ts's own split - a pure `EventQueue` (transport injected), a pure
+ * `EventLogger` consent gate (transport and lifecycle injected) and a thin
+ * `attachLifecycleFlush` DOM-wiring layer with its targets injected too -
+ * exists so this file needs no jsdom or real browser, matching every other
+ * test in this client. The module-level `beginEventSession`/`logEvent`/the
+ * real `fetch`-based transport touch `document`/`window`/the network by
+ * design and are exercised by the live click-through instead (CLAUDE.md's
  * artifact-verification rule), not here.
  */
 
@@ -177,6 +183,167 @@ describe("attachLifecycleFlush - flush on page hide", () => {
     detach();
     expect(doc.listenerCount("visibilitychange")).toBe(0);
     expect(win.listenerCount("pagehide")).toBe(0);
+  });
+});
+
+/**
+ * An `EventLogger` with a recording transport and a lifecycle attach that
+ * only counts - the logger's consent decisions are the subject, not the
+ * page wiring (which `attachLifecycleFlush`'s own tests above cover).
+ */
+function recordingLogger(): {
+  logger: EventLogger;
+  sent: { token: string; batch: UserEvent[] }[];
+  attached: () => number;
+} {
+  const sent: { token: string; batch: UserEvent[] }[] = [];
+  let live = 0;
+  const deps: EventLoggerDeps = {
+    transport: async (token, batch) => {
+      sent.push({ token, batch });
+    },
+    attach: () => {
+      live += 1;
+      return () => {
+        live -= 1;
+      };
+    },
+  };
+  return { logger: new EventLogger(deps), sent, attached: () => live };
+}
+
+/** Let a fire-and-forget flush's awaits run. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    await Promise.resolve();
+  }
+}
+
+describe("EventLogger - nothing is recorded without usage-data consent (2026-12-01)", () => {
+  it("drops events with no session at all", async () => {
+    const { logger, sent } = recordingLogger();
+    logger.setUsageDataAllowed(true);
+    logger.log(event());
+    expect(logger.recording).toBe(false);
+    logger.begin(null);
+    await settle();
+    expect(sent).toEqual([]);
+  });
+
+  it("queues nothing for a signed-in session whose choice is unknown or declined", async () => {
+    const { logger, sent, attached } = recordingLogger();
+    logger.begin("token-a");
+    logger.log(event()); // choice not loaded yet
+    logger.setUsageDataAllowed(false); // declined, or never asked
+    logger.log(event({ action: "export_requested" }));
+    expect(logger.recording).toBe(false);
+    expect(logger.pending).toBe(0);
+    // Not even a timer or a page listener exists to send anything later.
+    expect(attached()).toBe(0);
+    logger.begin(null); // signing out flushes whatever was queued: nothing
+    await settle();
+    expect(sent).toEqual([]);
+  });
+
+  it("does not send earlier events once consent arrives - nothing was held", async () => {
+    const { logger, sent } = recordingLogger();
+    logger.begin("token-a");
+    logger.log(event({ action: "sign_in" })); // before the choice loaded
+    logger.setUsageDataAllowed(true);
+    logger.log(event({ action: "export_requested" }));
+    logger.begin(null);
+    await settle();
+    expect(sent.flatMap(({ batch }) => batch.map((e) => e.action))).toEqual([
+      "export_requested",
+    ]);
+  });
+
+  it("records once allowed, and sends as the session's own token", async () => {
+    const { logger, sent, attached } = recordingLogger();
+    logger.begin("token-a");
+    logger.setUsageDataAllowed(true);
+    expect(logger.recording).toBe(true);
+    expect(attached()).toBe(1);
+    logger.log(event({ action: "sign_out" }));
+    // A sign-out flushes the outgoing session's queue: the sign_out row
+    // itself is the usual last event in it.
+    logger.begin(null);
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.token).toBe("token-a");
+    expect(sent[0]?.batch.map((e) => e.action)).toEqual(["sign_out"]);
+    expect(attached()).toBe(0);
+  });
+
+  it("withdrawing consent discards what was waiting, unsent, and stops recording", async () => {
+    const { logger, sent, attached } = recordingLogger();
+    logger.begin("token-a");
+    logger.setUsageDataAllowed(true);
+    logger.log(event());
+    logger.log(event());
+    expect(logger.pending).toBe(2);
+    logger.setUsageDataAllowed(false);
+    expect(logger.recording).toBe(false);
+    expect(attached()).toBe(0);
+    logger.log(event());
+    logger.begin(null);
+    await settle();
+    expect(sent).toEqual([]);
+  });
+
+  it("a new session starts with recording off, whatever the last person chose", async () => {
+    const { logger, sent } = recordingLogger();
+    logger.begin("token-a");
+    logger.setUsageDataAllowed(true);
+    logger.log(event({ action: "sign_out" }));
+    // Person B signs in on the same tab. Their choice has not loaded.
+    logger.begin("token-b");
+    expect(logger.recording).toBe(false);
+    logger.log(event({ action: "sign_in" }));
+    await settle();
+    // Only A's event went, and it went as A.
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.token).toBe("token-a");
+    expect(sent[0]?.batch.map((e) => e.action)).toEqual(["sign_out"]);
+  });
+
+  it("the next person's own allow starts their own queue, sending as them", async () => {
+    const { logger, sent } = recordingLogger();
+    logger.begin("token-a");
+    logger.setUsageDataAllowed(true);
+    logger.begin("token-b");
+    logger.setUsageDataAllowed(true); // B's choice loads: allowed
+    expect(logger.recording).toBe(true);
+    logger.log(event({ action: "export_requested" }));
+    logger.begin(null);
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.token).toBe("token-b");
+  });
+
+  it("begin is idempotent for the session already running - it does not reset consent", () => {
+    const { logger } = recordingLogger();
+    logger.begin("token-a");
+    logger.setUsageDataAllowed(true);
+    logger.begin("token-a"); // the render-time effect calling again
+    expect(logger.recording).toBe(true);
+  });
+
+  it("renew keeps the queue and the consent, and the next flush sends the new token", async () => {
+    const { logger, sent } = recordingLogger();
+    logger.begin("token-a");
+    logger.setUsageDataAllowed(true);
+    logger.log(event({ action: "field_edited", field: "total" }));
+    logger.renew("token-a-renewed");
+    // The page-load effect still names the session's first token; that must
+    // not count as a new session and reset anything.
+    logger.begin("token-a");
+    expect(logger.recording).toBe(true);
+    expect(logger.pending).toBe(1);
+    logger.begin(null);
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.token).toBe("token-a-renewed");
   });
 });
 

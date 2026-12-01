@@ -3,6 +3,7 @@ import type {
   ListFilters,
   OcrSource,
   OptionField,
+  PrivacyPatch,
   Profile,
   ReceiptDetail,
   ReceiptImageWrite,
@@ -155,6 +156,15 @@ export class KeptApi {
 
   me(): Promise<Profile> {
     return this.request<Profile>("GET", "/api/me");
+  }
+
+  /**
+   * PATCH /api/me with one or both privacy choices (2026-12-01). The server
+   * answers with the whole profile, `privacy` included, so the caller
+   * adopts what the server now holds rather than what it meant to send.
+   */
+  updatePrivacy(patch: PrivacyPatch): Promise<Profile> {
+    return this.request<Profile>("PATCH", "/api/me", patch);
   }
 
   /**

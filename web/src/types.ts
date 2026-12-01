@@ -264,6 +264,41 @@ export interface Profile {
   email: string | null;
   fiscalYearEndMonth: number;
   fiscalYearEndDay: number;
+  /**
+   * The two per-user privacy choices (2026-12-01). Optional in this type
+   * because a server older than that contract does not send it, and this
+   * client must not read an absent object as "both allowed" - `readPrivacy`
+   * (privacy.ts) is the one place that interprets it.
+   */
+  privacy?: PrivacyChoices;
+}
+
+/**
+ * One privacy choice: allowed, declined, or never asked. `null` is a real
+ * state, not a missing value - an account that predates the choices, or a
+ * person who closed the tab before answering - and it never means "allowed".
+ */
+export type PrivacyChoice = boolean | null;
+
+/**
+ * GET /api/me's `privacy` object (2026-12-01 contract). `aiParse`: may the
+ * server send this person's receipt text and capture date to Anthropic for
+ * suggestions. `usageData`: may the app record their fixed-vocabulary usage
+ * events (`POST /api/events`).
+ */
+export interface PrivacyChoices {
+  aiParse: PrivacyChoice;
+  usageData: PrivacyChoice;
+}
+
+/**
+ * The privacy half of PATCH /api/me (updateMeSchema, strict). Either key
+ * alone is a valid body; a choice, once made, is only ever changed to the
+ * other boolean - there is no way to send it back to "never asked".
+ */
+export interface PrivacyPatch {
+  aiParseAllowed?: boolean;
+  usageDataAllowed?: boolean;
 }
 
 export interface SignInResponse {

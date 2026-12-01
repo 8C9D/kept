@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeptApi, type UnauthorizedAttempt } from "./api.js";
-import { configureEventLogging, logEvent } from "./events.js";
+import {
+  beginEventSession,
+  logEvent,
+  renewEventSession,
+  setUsageDataAllowed,
+} from "./events.js";
 import { useReceiptOptions } from "./options.js";
+import { allows, needsPrivacyChoices, uploadGate } from "./privacy.js";
 import {
   clearToken,
   sameSessionUser,
@@ -11,6 +17,12 @@ import {
 import { ConfirmQueue } from "./views/ConfirmQueue.js";
 import { ExportView } from "./views/ExportView.js";
 import { ManageValuesView } from "./views/ManageValues.js";
+import {
+  PolicyLinks,
+  PrivacyChoicesDialog,
+  PrivacyView,
+  usePrivacyChoices,
+} from "./views/Privacy.js";
 import { ReceiptDetailView } from "./views/ReceiptDetail.js";
 import { ReceiptsTable } from "./views/ReceiptsTable.js";
 import { SignIn, SignInControls } from "./views/SignIn.js";
@@ -31,7 +43,9 @@ export type View =
   /** The three reusable-value lists, renameable and removable
    * (2026-09-01). Six views now; still no router - there are still no deep
    * links to keep. */
-  | { name: "values" };
+  | { name: "values" }
+  /** The two privacy choices, changeable at any time (2026-12-01). */
+  | { name: "privacy" };
 
 export function App() {
   // The token this session STARTED with - what identifies the session, and
@@ -62,15 +76,23 @@ export function App() {
     setSessionExpiredState(expired);
   }, []);
 
+  // A sign-in's `sign_in` event waits for the person's usage-data choice to
+  // load (2026-12-01): until then nothing may be recorded, and nothing is
+  // held either - this flag is the whole of what waits. Logged only if the
+  // choice that loads is an allow already made; a consent given afterwards,
+  // in the dialog, does not reach back to the sign-in before it.
+  const signInEventPending = useRef(false);
+
   const changed = useCallback(() => setDataVersion((version) => version + 1), []);
 
   const signOut = useCallback(() => {
-    // Logged before the queue tears down, not after (events.ts's own
-    // ordering note): configureEventLogging(null) below flushes and clears
-    // the active queue, so this event has to land in it first or it is
-    // dropped with nothing sent.
+    // Logged before the session ends, not after: beginEventSession(null)
+    // below flushes and drops the active queue, so this event has to land in
+    // it first or it is dropped with nothing sent. Recorded only if the
+    // person allowed usage data, like every other event.
     logEvent({ action: "sign_out" });
-    configureEventLogging(null);
+    beginEventSession(null);
+    signInEventPending.current = false;
     clearToken();
     setToken(null);
     setView({ name: "table" });
@@ -102,11 +124,6 @@ export function App() {
   const adoptToken = useCallback(
     (newToken: string) => {
       storeToken(newToken);
-      // Configured here, before logging - not left to the useEffect below -
-      // so the very first event of a session has a queue to land in rather
-      // than being dropped while nothing is active yet.
-      configureEventLogging(newToken);
-      logEvent({ action: "sign_in" });
       setSessionExpired(false);
     },
     [setSessionExpired],
@@ -115,18 +132,20 @@ export function App() {
   const beginSession = useCallback(
     (newToken: string) => {
       adoptToken(newToken);
+      // The event session itself begins in the effect below, on the token;
+      // the `sign_in` row waits for the person's choice to load.
+      signInEventPending.current = true;
       setToken(newToken);
     },
     [adoptToken],
   );
 
-  // Safety net for the case neither `onSignedIn` nor `signOut` covers: a
-  // page load with a session already in storage. Idempotent
-  // (configureEventLogging no-ops on the token it is already configured
-  // for), so this runs harmlessly alongside the explicit calls those two
-  // make for their own ordering reasons.
+  // The event session follows the session token: a sign-in, a page load
+  // with a session already in storage, and a sign-out (which also calls it
+  // directly, for its own ordering reason). Idempotent for the session
+  // already begun, and a new session always starts with recording off.
   useEffect(() => {
-    configureEventLogging(token);
+    beginEventSession(token);
   }, [token]);
 
   const api = useMemo(
@@ -140,6 +159,22 @@ export function App() {
   // itself when `api` goes null, so one person's values never outlive
   // their session.
   const options = useReceiptOptions(api);
+  // The privacy choices (2026-12-01), one fetch per session, held here for
+  // the same reason as the options: the dialog, the upload gate, the Privacy
+  // screen and the event logger all read them.
+  const privacy = usePrivacyChoices(api);
+  const usageData =
+    privacy.load.state === "ready" ? privacy.load.choices.usageData : undefined;
+  // Declared after the session effect above, so on a session change the new
+  // session has begun, with recording off, before this decides whether to
+  // turn it on. `undefined` - not loaded yet - is never an allow.
+  useEffect(() => {
+    setUsageDataAllowed(allows(usageData));
+    if (usageData !== undefined && signInEventPending.current) {
+      signInEventPending.current = false;
+      logEvent({ action: "sign_in" });
+    }
+  }, [token, usageData]);
   // Here for the same reason, and because a batch has to keep reporting to
   // something while the person looks at another screen (UploadView.tsx).
   const uploads = useUploadQueue(api, changed);
@@ -174,6 +209,10 @@ export function App() {
     }
     signedInApi.renew(newToken);
     adoptToken(newToken);
+    renewEventSession(newToken);
+    // The same person, whose choice is already loaded: recorded or dropped
+    // on it, here and now.
+    logEvent({ action: "sign_in" });
   }
 
   async function deleteAccount() {
@@ -193,8 +232,19 @@ export function App() {
     signOut();
   }
 
+  // The one-time choices dialog, over everything, while either choice is
+  // unmade. Not over the session-expired banner: a save from the dialog that
+  // came back 401 needs that banner reachable to sign back in, and the
+  // dialog returns once it has.
+  const choicesOpen =
+    privacy.load.state === "ready" &&
+    needsPrivacyChoices(privacy.load.choices) &&
+    !sessionExpired;
+  const aiSuggestions =
+    privacy.load.state === "ready" && allows(privacy.load.choices.aiParse);
+
   return (
-    <div className="app">
+    <div className="app" inert={choicesOpen}>
       <header className="topbar">
         <span className="brand">Kept</span>
         <nav>
@@ -224,6 +274,12 @@ export function App() {
           </button>
         </nav>
         <div className="topbar-actions">
+          <button
+            className={`quiet ${view.name === "privacy" ? "active" : ""}`}
+            onClick={() => setView({ name: "privacy" })}
+          >
+            Privacy
+          </button>
           <button className="signout" onClick={signOut}>
             Sign out
           </button>
@@ -300,7 +356,15 @@ export function App() {
           />
         )}
         {view.name === "export" && <ExportView api={api} />}
-        {view.name === "upload" && <UploadView uploads={uploads} />}
+        {view.name === "upload" && (
+          <UploadView
+            uploads={uploads}
+            gate={uploadGate(privacy.load)}
+            aiSuggestions={aiSuggestions}
+            onRetryPrivacy={privacy.reload}
+          />
+        )}
+        {view.name === "privacy" && <PrivacyView privacy={privacy} />}
         {view.name === "values" && (
           // `changed` is not wired here on purpose: a rename rewrites
           // receipts, but this screen never shows them, and the table
@@ -308,6 +372,13 @@ export function App() {
           <ManageValuesView api={api} options={options} />
         )}
       </main>
+      <footer className="app-footer">
+        <PolicyLinks />
+      </footer>
+      {/* Portalled to <body>, so it sits outside the subtree `inert` shuts. */}
+      {choicesOpen && (
+        <PrivacyChoicesDialog onSave={privacy.save} onSignOut={signOut} />
+      )}
     </div>
   );
 }
