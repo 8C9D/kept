@@ -10,7 +10,7 @@ Anything below marked *(not confirmed)* was not confirmed on a live Google page 
 
 ## 1 · Why Google Cloud e2-micro
 
-The origin needs a host whose terms and billing suit a public App Store release (the listing became public on 2026-12-01, `docs/DECISIONS.md`). Of the options researched that day, a Google Cloud `e2-micro` VM is the cheapest that meets every requirement and permits production use. The VM and its disk are in the Always Free tier, which has no end date. The static external IPv4 address is billed, at about US$3.65 a month.
+The origin needs a host that can serve a public App Store release (the listing became public on 2026-12-01, `docs/DECISIONS.md`) for years, at close to no cost and with no credit that runs out. Of the options researched that day, a Google Cloud `e2-micro` VM is the cheapest that meets every requirement. The VM and its disk are in the Always Free tier, which has no end date. The static external IPv4 address is billed, at about US$3.65 a month.
 
 | Requirement | e2-micro |
 |---|---|
