@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { receipts } from "../../src/db/schema.js";
+import { receipts, users } from "../../src/db/schema.js";
 import {
   RECEIPT_PARSE_PROMPT_VERSION,
   type LlmSuggestionRecord,
@@ -55,8 +55,22 @@ beforeEach(async () => {
   // The suite's default owner has allowed AI suggestions, so the cases below
   // are about what the sweep does with rows it may send. Which owners' rows
   // it selects at all has its own describe block.
-  await harness.setPrivacy(token, { aiParseAllowed: true });
+  await allowAiParse(userId);
 });
+
+/**
+ * Says yes for an owner straight in the database. Not through `PATCH
+ * /api/me`, deliberately: since 2026-12-01 a PATCH that turns AI
+ * suggestions on kicks this file's real sweep, and a background sweep
+ * started in setup would race each test's own rows and its own direct sweep
+ * calls. The one case about that kick uses the real PATCH on purpose.
+ */
+async function allowAiParse(ownerId: string): Promise<void> {
+  await harness.db
+    .update(users)
+    .set({ aiParseAllowed: true, aiParseDecidedAt: new Date() })
+    .where(eq(users.id, ownerId));
+}
 
 function llmValues(
   overrides: Partial<OcrFieldSuggestions> = {},
@@ -405,7 +419,7 @@ describe("which owners' receipts the sweep selects", () => {
     // the default owner's yes while it is handling the first request - the
     // moment a person taps "Don't allow" while a backlog is being swept.
     const other = await harness.signIn("llm-mid-sweep-other");
-    await harness.setPrivacy(other.token, { aiParseAllowed: true });
+    await allowAiParse(other.userId);
     const first = await insertReceipt({ ocrRawText: "first, sent before" });
     const between = await insertReceipt({
       userId: other.userId,
@@ -450,12 +464,37 @@ describe("which owners' receipts the sweep selects", () => {
     });
     expect((await sweepOnce()).attempted).toBe(0);
 
-    await harness.setPrivacy(later.token, { aiParseAllowed: true });
+    await allowAiParse(later.userId);
     const result = await sweepOnce();
 
     expect(result).toMatchObject({ attempted: 1, written: 1 });
     expect(parseCalls).toEqual(["captured before the yes"]);
     expect((await storedRecord(earlier))?.suggestions).toEqual(llmValues());
+  });
+
+  it("parses the receipts captured before a yes as soon as the yes is given, through the real PATCH", async () => {
+    // No capture and no direct sweep call here: the PATCH's own kick is the
+    // only thing that can start the sweep, so the model seeing this text is
+    // the evidence the kick happened and reached the right rows.
+    currentParse = () => Promise.resolve(llmValues());
+    const later = await harness.signIn("llm-kick-on-yes");
+    const older = await insertReceipt({
+      userId: later.userId,
+      ocrRawText: "CAPTURED BEFORE THE YES",
+    });
+
+    const response = await harness.request(later.token, "PATCH", "/api/me", {
+      aiParseAllowed: true,
+    });
+    expect(response.status).toBe(200);
+
+    await vi.waitFor(
+      async () => {
+        expect(parseCalls).toContain("CAPTURED BEFORE THE YES");
+        expect((await storedRecord(older))?.suggestions).toEqual(llmValues());
+      },
+      { timeout: 5000 },
+    );
   });
 
   it("never sends a capture by someone who has not said yes, though the capture kicks the sweep", async () => {

@@ -215,6 +215,54 @@ describe("/api/me privacy choices", () => {
     });
   });
 
+  describe("kicking the parse sweep when AI suggestions are turned on", () => {
+    // A harness of its own, carrying a sweep handle that only counts kicks:
+    // what is under test is when PATCH asks for a sweep, not the sweep
+    // (llmParse.test.ts runs the real one end to end from this PATCH).
+    let kicks = 0;
+    const kicking = createTestHarness({
+      llmParseSweep: {
+        kick() {
+          kicks += 1;
+        },
+      },
+    });
+    afterAll(() => kicking.close());
+
+    let kickingToken: string;
+    beforeEach(async () => {
+      await kicking.resetDatabase();
+      kicks = 0;
+      ({ token: kickingToken } = await kicking.signIn("privacy-kick-user"));
+    });
+
+    const patch = (body: Record<string, unknown>) =>
+      kicking.request(kickingToken, "PATCH", "/api/me", body);
+
+    it("kicks once on never-asked to yes, and not again for a repeated yes", async () => {
+      expect((await patch({ aiParseAllowed: true })).status).toBe(200);
+      expect(kicks).toBe(1);
+      expect((await patch({ aiParseAllowed: true })).status).toBe(200);
+      expect(kicks).toBe(1);
+    });
+
+    it("kicks on declined to yes, and never for a no", async () => {
+      await patch({ aiParseAllowed: false });
+      expect(kicks).toBe(0);
+      await patch({ aiParseAllowed: true });
+      expect(kicks).toBe(1);
+      await patch({ aiParseAllowed: false });
+      expect(kicks).toBe(1);
+    });
+
+    it("does not kick for any other change, or for a refused PATCH", async () => {
+      await patch({ usageDataAllowed: true });
+      await patch({ fiscalYearEndMonth: 3, fiscalYearEndDay: 31 });
+      expect((await patch({ aiParseAllowed: "true" })).status).toBe(400);
+      expect(kicks).toBe(0);
+    });
+  });
+
   it("sets only the session's own account's choices", async () => {
     const other = await harness.signIn("privacy-neighbour");
     await harness.setPrivacy(token, { aiParseAllowed: true, usageDataAllowed: true });

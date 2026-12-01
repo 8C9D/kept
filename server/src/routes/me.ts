@@ -29,6 +29,7 @@ import {
   userExportPrefix,
   userImagePrefix,
 } from "../storage/objectKeys.js";
+import type { LlmParseSweepHandle } from "../parse/llmParseSweep.js";
 import type { ObjectStorage } from "../storage/objectStorage.js";
 
 interface MeRouteDependencies {
@@ -43,6 +44,13 @@ interface MeRouteDependencies {
    * either way - and the gap is stated in the log rather than passed over.
    */
   appleTokenRevoker?: AppleTokenRevoker;
+  /**
+   * Kicked when a person turns AI suggestions on, so the receipts they
+   * captured before saying yes are parsed now rather than at the next
+   * capture or the six-hour interval. Absent on the receipt routes' terms
+   * (no ANTHROPIC_API_KEY): there is then nothing to kick.
+   */
+  llmParseSweep?: LlmParseSweepHandle;
 }
 
 /** GET/PATCH/DELETE /api/me - own profile, fiscal year settings, and the
@@ -107,6 +115,15 @@ export function meRoutes(deps: MeRouteDependencies): Hono<AuthedEnv> {
       // Same impossible-in-practice state loadUser guards: the user row
       // vanished between read and write.
       throw new ApiError(401, "unauthorized", "Session user no longer exists");
+    }
+
+    // A yes that was not a yes before (never asked, or declined) makes this
+    // person's older receipts eligible for the sweep, so it is kicked the way
+    // a capture kicks it: fire-and-forget, after the write, and never able to
+    // fail the PATCH. Only on the change - a repeated yes has nothing new for
+    // the sweep, and a no is enforced by the sweep's own checks.
+    if (user.aiParseAllowed !== true && updatedUser.aiParseAllowed === true) {
+      deps.llmParseSweep?.kick();
     }
     return c.json(profileOf(updatedUser));
   });
