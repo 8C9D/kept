@@ -52,6 +52,10 @@ beforeEach(async () => {
   currentParse = () =>
     Promise.reject(new Error("test did not configure a parse"));
   ({ token, userId } = await harness.signIn("llm-parse-user"));
+  // The suite's default owner has allowed AI suggestions, so the cases below
+  // are about what the sweep does with rows it may send. Which owners' rows
+  // it selects at all has its own describe block.
+  await harness.setPrivacy(token, { aiParseAllowed: true });
 });
 
 function llmValues(
@@ -325,6 +329,118 @@ describe("runLlmParseSweep", () => {
     // sweep; the healthy row is unaffected.
     expect(await storedRecord(failing)).toBeNull();
     expect((await storedRecord(fine))?.suggestions).toEqual(llmValues());
+  });
+});
+
+/**
+ * The AI-suggestions choice (2026-12-01, Guideline 5.1.2(i)): the sweep
+ * selects only receipts whose owner has said yes, in its query rather than by
+ * a check after reading. `recordingParse` is the only door to the model in
+ * these cases, so the texts it was handed are exactly what would have been
+ * sent to Anthropic.
+ */
+describe("which owners' receipts the sweep selects", () => {
+  const recordingParse = (text: string) => {
+    parseCalls.push(text);
+    return Promise.resolve(llmValues());
+  };
+  const sweepOnce = () =>
+    runLlmParseSweep({
+      db: harness.db,
+      model: RECEIPT_PARSE_MODEL,
+      parse: recordingParse,
+    });
+
+  it("selects only receipts whose owner said yes - never-asked and declined are left alone", async () => {
+    const unasked = await harness.signIn("llm-never-asked");
+    const declined = await harness.signIn("llm-declined");
+    await harness.setPrivacy(declined.token, { aiParseAllowed: false });
+    // Allowing usage data is a different question and must not count here.
+    await harness.setPrivacy(unasked.token, { usageDataAllowed: true });
+
+    const consenting = await insertReceipt({ ocrRawText: "consenting text" });
+    const unaskedRow = await insertReceipt({
+      userId: unasked.userId,
+      ocrRawText: "never-asked text",
+    });
+    const declinedRow = await insertReceipt({
+      userId: declined.userId,
+      ocrRawText: "declined text",
+      status: "confirmed",
+      totalCents: 100,
+    });
+
+    const result = await sweepOnce();
+
+    expect(result).toMatchObject({ attempted: 1, written: 1, superseded: 0 });
+    expect(parseCalls).toEqual(["consenting text"]);
+    expect((await storedRecord(consenting))?.suggestions).toEqual(llmValues());
+    expect(await storedRecord(unaskedRow)).toBeNull();
+    expect(await storedRecord(declinedRow)).toBeNull();
+  });
+
+  it("stops at a withdrawn yes, and leaves the records already written as they were", async () => {
+    const before = await insertReceipt({ ocrRawText: "before withdrawal" });
+    await sweepOnce();
+    const written = await storedRecord(before);
+    expect(written?.suggestions).toEqual(llmValues());
+
+    await harness.setPrivacy(token, { aiParseAllowed: false });
+    const after = await insertReceipt({ ocrRawText: "after withdrawal" });
+    parseCalls.length = 0;
+    const result = await sweepOnce();
+
+    expect(result.attempted).toBe(0);
+    expect(parseCalls).toEqual([]);
+    expect(await storedRecord(after)).toBeNull();
+    // Immutable by design: withdrawing stops future requests, it does not
+    // reach back and unwrite what was already stored.
+    expect(await storedRecord(before)).toEqual(written);
+  });
+
+  it("picks up the receipts captured before a later yes", async () => {
+    const later = await harness.signIn("llm-later-yes");
+    const earlier = await insertReceipt({
+      userId: later.userId,
+      ocrRawText: "captured before the yes",
+    });
+    expect((await sweepOnce()).attempted).toBe(0);
+
+    await harness.setPrivacy(later.token, { aiParseAllowed: true });
+    const result = await sweepOnce();
+
+    expect(result).toMatchObject({ attempted: 1, written: 1 });
+    expect(parseCalls).toEqual(["captured before the yes"]);
+    expect((await storedRecord(earlier))?.suggestions).toEqual(llmValues());
+  });
+
+  it("never sends a capture by someone who has not said yes, though the capture kicks the sweep", async () => {
+    // Through the real routes and the real kick. The unasked person captures
+    // first and the consenting one second; sweeps run in creation order, so
+    // by the time the second text reaches the model, any sweep that was going
+    // to send the first one already has.
+    currentParse = () => Promise.resolve(llmValues());
+    const unasked = await harness.signIn("llm-kick-never-asked");
+    const unaskedCapture = await harness.request(unasked.token, "POST", "/api/receipts", {
+      ...receiptBody({ image: imageFor(unasked.userId, "4".repeat(64)) }),
+      ocrRawText: "UNASKED TOTAL 9.99",
+    });
+    expect(unaskedCapture.status).toBe(201);
+    const consentingCapture = await harness.request(token, "POST", "/api/receipts", {
+      ...receiptBody({ image: imageFor(userId, "5".repeat(64)) }),
+      ocrRawText: "CONSENTING TOTAL 1.00",
+    });
+    expect(consentingCapture.status).toBe(201);
+
+    await vi.waitFor(
+      () => {
+        expect(parseCalls).toContain("CONSENTING TOTAL 1.00");
+      },
+      { timeout: 5000 },
+    );
+    expect(parseCalls).not.toContain("UNASKED TOTAL 9.99");
+    const { id: unaskedId } = (await unaskedCapture.json()) as { id: string };
+    expect(await storedRecord(unaskedId)).toBeNull();
   });
 });
 

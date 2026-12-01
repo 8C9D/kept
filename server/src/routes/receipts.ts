@@ -58,6 +58,8 @@ import {
   withheldAmountFields,
   type MergedSuggestions,
 } from "../domain/mergedSuggestions.js";
+import { isAllowed } from "../domain/privacyChoices.js";
+import { loadPrivacyChoices } from "../http/loadPrivacyChoices.js";
 import type { LlmParseSweepHandle } from "../parse/llmParseSweep.js";
 import { LlmParseError } from "../parse/claudeReceiptParser.js";
 import { RECEIPT_PARSE_PROMPT_VERSION } from "../domain/llmSuggestions.js";
@@ -227,9 +229,11 @@ export function receiptRoutes(deps: ReceiptRouteDependencies): Hono<AuthedEnv> {
     }
 
     // Fire-and-forget: the sweep parses this receipt's OCR text server-side
-    // (spec §7.3). A kick never throws, so a model outage degrades to
-    // heuristic-only suggestions - the create has already succeeded and
-    // never waits on the model.
+    // (spec §7.3) - if, and only if, its owner has allowed AI suggestions;
+    // the sweep's own selection decides that (llmParseSweep.ts), so kicking
+    // for someone who has not costs one empty query. A kick never throws, so
+    // a model outage degrades to heuristic-only suggestions - the create has
+    // already succeeded and never waits on the model.
     if (created.ocrRawText !== null) {
       deps.llmParseSweep?.kick();
     }
@@ -800,12 +804,30 @@ export function receiptRoutes(deps: ReceiptRouteDependencies): Hono<AuthedEnv> {
    * caller exists - and it is pinned by a test that re-reads the receipts
    * table afterwards.
    *
-   * Session-scoped like every route here. Not because it touches a person's
-   * data - it does not - but because it spends money per call, and an
-   * endpoint that spends money without a session is an open bill.
+   * Session-scoped like every route here. It writes none of the person's
+   * data, but it spends money per call, and an endpoint that spends money
+   * without a session is an open bill.
+   *
+   * **Consent comes first (2026-12-01).** The text it forwards IS the
+   * person's data, and Guideline 5.1.2(i) asks for explicit permission
+   * before any of it reaches a third-party AI. Unless this person's
+   * `aiParse` choice is true, the answer is 409 `ai_consent_required` and
+   * Anthropic is never called - checked after the body is validated, so a
+   * malformed request is still a 400 whoever sends it, and before the
+   * unconfigured-key 503, so the answer to a person who has not consented
+   * does not depend on how this server happens to be configured.
    */
   router.post("/parse", async (c) => {
     const body = parseOrThrow(parseOcrTextSchema, await readJsonBody(c));
+    const privacy = await loadPrivacyChoices(deps.db, c.get("userId"));
+    if (!isAllowed(privacy.aiParse)) {
+      throw new ApiError(
+        409,
+        "ai_consent_required",
+        "Suggestions from Anthropic's AI are off for this account. " +
+          "Turn them on in Privacy to use them.",
+      );
+    }
     const parser = deps.parseOcrText;
     if (parser === undefined) {
       // Local development without an ANTHROPIC_API_KEY. Stated rather than

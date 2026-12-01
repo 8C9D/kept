@@ -76,7 +76,9 @@ async function backfill() {
 
   if (result.attempted === 0) {
     console.log(
-      "Nothing to backfill: every live receipt with OCR text already has an LLM suggestion record.",
+      "Nothing to backfill: every live receipt with OCR text, of every owner who allows AI " +
+        "suggestions, already has an LLM suggestion record. Receipts of owners who have not " +
+        "allowed them are never selected (llmParseSweep.ts).",
     );
     return;
   }

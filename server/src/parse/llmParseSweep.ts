@@ -1,6 +1,6 @@
 import { and, isNotNull, isNull, eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { receipts } from "../db/schema.js";
+import { receipts, users } from "../db/schema.js";
 import {
   RECEIPT_PARSE_PROMPT_VERSION,
   type LlmParseFailureRecord,
@@ -20,6 +20,15 @@ import type { OcrFieldSuggestions } from "../domain/ocrSuggestions.js";
  * cannot benefit from the suggestions, but its parse grows the accuracy
  * set scored by `npm run parse-accuracy` - which is exactly what §7.3's
  * n=5 caveat needs.
+ *
+ * Only receipts whose owner has said yes to AI suggestions are selected
+ * (2026-12-01, Guideline 5.1.2(i); domain/privacyChoices.ts). The rule is in
+ * the query itself, a join on `users`, so a receipt of anyone else is never
+ * read into this process, let alone sent. A person who has declined or was
+ * never asked keeps `llm_suggestions` null, which is the ordinary "not
+ * parsed yet" state: should they say yes later, the next sweep picks those
+ * receipts up. Saying no later stops every sweep that starts afterwards;
+ * records already written stay, immutable like every record here.
  *
  * Concurrency is bounded at one request in flight, as the backfill's is,
  * and 429/5xx backoff is the SDK's built-in retry inside the injected
@@ -111,6 +120,13 @@ export async function runLlmParseSweep(
       capturedAt: receipts.capturedAt,
     })
     .from(receipts)
+    // The consent gate (see the file header): an inner join, so a receipt
+    // whose owner's choice is false or null is not in the result at all.
+    // `= true` rather than `IS NOT FALSE`, because never-asked is a no.
+    .innerJoin(
+      users,
+      and(eq(users.id, receipts.userId), eq(users.aiParseAllowed, true)),
+    )
     .where(
       and(
         isNotNull(receipts.ocrRawText),

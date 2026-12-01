@@ -77,6 +77,10 @@ beforeEach(async () => {
   calls.length = 0;
   currentParse = () => Promise.resolve(SUGGESTIONS);
   ({ token, userId } = await harness.signIn("parse-route-user"));
+  // The suite's default person has allowed AI suggestions, so the cases
+  // below are about what the route does once it may call the model. The
+  // consent gate itself has its own describe block at the bottom.
+  await harness.setPrivacy(token, { aiParseAllowed: true });
 });
 
 function body(overrides: Record<string, unknown> = {}) {
@@ -165,6 +169,7 @@ describe("POST /api/receipts/parse", () => {
 
   it("answers 503 when no key is configured, rather than faking an empty parse", async () => {
     const { token: otherToken } = await unconfigured.signIn("parse-unconfigured");
+    await unconfigured.setPrivacy(otherToken, { aiParseAllowed: true });
     const response = await unconfigured.request(
       otherToken,
       "POST",
@@ -262,5 +267,90 @@ describe("POST /api/receipts/parse", () => {
       expect(response.status).toBe(400);
       expect(calls).toHaveLength(0);
     });
+  });
+});
+
+/**
+ * The AI-suggestions choice (2026-12-01, Guideline 5.1.2(i)): the receipt
+ * text this route forwards is the person's data, and it goes to Anthropic
+ * only with their explicit yes. `calls` is the fake parser's own record of
+ * every request it was handed, so "no call" below is the model never being
+ * asked, not a response that happens to look like a refusal.
+ */
+describe("POST /api/receipts/parse without the person's yes", () => {
+  async function expectConsentRequired(as: string) {
+    const response = await harness.request(as, "POST", "/api/receipts/parse", body());
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: { code: "ai_consent_required", message: expect.any(String) },
+    });
+    expect(calls).toHaveLength(0);
+  }
+
+  it("answers 409 for a person who was never asked, and never calls the model", async () => {
+    const unasked = await harness.signIn("parse-never-asked");
+    await expectConsentRequired(unasked.token);
+  });
+
+  it("answers 409 for a person who said no, and never calls the model", async () => {
+    await harness.setPrivacy(token, { aiParseAllowed: false });
+    await expectConsentRequired(token);
+  });
+
+  it("stops at the moment the yes is withdrawn, and resumes with a new one", async () => {
+    const first = await harness.request(token, "POST", "/api/receipts/parse", body());
+    expect(first.status).toBe(200);
+    expect(calls).toHaveLength(1);
+
+    await harness.setPrivacy(token, { aiParseAllowed: false });
+    calls.length = 0;
+    await expectConsentRequired(token);
+
+    await harness.setPrivacy(token, { aiParseAllowed: true });
+    const again = await harness.request(token, "POST", "/api/receipts/parse", body());
+    expect(again.status).toBe(200);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("is not opened by the other choice: allowing usage data sends nothing", async () => {
+    const usageOnly = await harness.signIn("parse-usage-only");
+    await harness.setPrivacy(usageOnly.token, {
+      aiParseAllowed: false,
+      usageDataAllowed: true,
+    });
+    await expectConsentRequired(usageOnly.token);
+  });
+
+  it("is not opened by another person's yes", async () => {
+    // The default person has said yes; a second account that has not must
+    // still be refused - the choice is read for the session's own user.
+    const other = await harness.signIn("parse-other-account");
+    await expectConsentRequired(other.token);
+  });
+
+  it("still answers a malformed body with a 400, whatever the choice", async () => {
+    const unasked = await harness.signIn("parse-never-asked-malformed");
+    const response = await harness.request(
+      unasked.token,
+      "POST",
+      "/api/receipts/parse",
+      body({ ocrRawText: "" }),
+    );
+    expect(response.status).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("answers 409 before 503: the refusal does not depend on whether a key is configured", async () => {
+    const { token: unaskedToken } = await unconfigured.signIn("parse-unconfigured-unasked");
+    const response = await unconfigured.request(
+      unaskedToken,
+      "POST",
+      "/api/receipts/parse",
+      body(),
+    );
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { error: { code: string } }).error.code).toBe(
+      "ai_consent_required",
+    );
   });
 });
