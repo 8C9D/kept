@@ -1,4 +1,4 @@
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createDb } from "./client.js";
 import { restoreDump, withThrowawayCluster } from "./backupCluster.js";
@@ -45,6 +45,7 @@ import {
   preflightProblems,
   runTool,
   sleep,
+  type Sleep,
 } from "./backupTools.js";
 import { createBackupTransport } from "./backupTransport.js";
 import { receiptImages, users } from "./schema.js";
@@ -173,7 +174,7 @@ async function dumpAndCompare(
 ): Promise<DumpAttempt | undefined> {
   let dump: DumpFile;
   try {
-    dump = await takeDump(config, now());
+    dump = await takeDump(config, await freeDumpTime(config.localDir, now));
   } catch (error) {
     log.fail(`dump: ${describeFailure(error)}`);
     return undefined;
@@ -191,6 +192,40 @@ async function dumpAndCompare(
         "so run pg_restore by hand against that file to read it.",
     );
     return { dump };
+  }
+}
+
+/**
+ * A time whose dump key is not already on disk. The key has one-second
+ * resolution, and the redo after a count mismatch can start inside the second
+ * its first dump did: before this, the redo's rename landed on the first dump
+ * and destroyed a valid copy of the tax records (CI on 2026-12-01, and 1 run in
+ * 8 locally on 2026-12-05). One wait into the next second settles it on any
+ * real clock; a key still taken after that is refused, never overwritten.
+ */
+export async function freeDumpTime(localDir: string, now: Clock, wait: Sleep = sleep): Promise<Date> {
+  const taken = async (at: Date) => isPresent(join(localDir, timestampKey(at)));
+  const first = now();
+  if (!(await taken(first))) {
+    return first;
+  }
+  await wait(1_000 - (first.getTime() % 1_000) + 10);
+  const second = now();
+  if (await taken(second)) {
+    throw new Error(`${timestampKey(second)} already exists; refusing to overwrite a dump`);
+  }
+  return second;
+}
+
+async function isPresent(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return false;
+    }
+    throw error;
   }
 }
 
