@@ -4,6 +4,12 @@ Append-only.
 One dated entry per decision: what was decided, what was rejected, and why.
 Ordered newest-first by decision date: a new entry is inserted at the top, never at the bottom, and a late-reconstructed entry files under the date the decision was made, not the date it was written.
 
+## 2026-12-05 - The API's database URL says verify-full too
+
+*Decided by the owner on 2026-12-05, the same afternoon as the entry below.*
+
+**Decided: `sslmode=verify-full` in the VM's `DATABASE_URL`, swapped at once rather than at the next deploy.** The API connects through node-pg alone (the VM has no libpq tools), and pg 8.22 already treats `require` as verify-full, so nothing about the connection changed; the point is that pg 9 will stop treating it that way. One parameter edited with the previous `/etc/kept/kept.env` kept beside it, the container recreated on the image it was running, healthy on the first try: the entrypoint refuses to listen until Postgres answers, the boot log reached `Kept API listening` and ran the `user_events` prune, carried no SSL warning, and the edge answered `/health` 200 and `/api/me` 401.
+
 ## 2026-12-05 - The backup's dump connection verifies Neon's certificate
 
 *Decided by the owner on 2026-12-05, after a first ruling ("pin `sslmode=verify-full`, behaviour unchanged") was found to break the dump before it was applied.*

@@ -34,7 +34,7 @@ A missing one stops the process at startup with the name in the message, rather 
 
 | Name | Required | What it is |
 |---|---|---|
-| `DATABASE_URL` | yes | Neon connection string, pooled endpoint |
+| `DATABASE_URL` | yes | Neon connection string, pooled endpoint, `sslmode=verify-full` (since 2026-12-05; `require` is an alias node-pg warns it will stop honouring) |
 | `SESSION_JWT_SECRET` | yes | Signs session tokens. At least 32 characters in production |
 | `APPLE_CLIENT_ID` | yes | `com.arthurzhang.kept` |
 | `ANTHROPIC_API_KEY` | yes in production | The server-side LLM parse sweep (spec §7.3). Unset in development the sweep disables itself, stated at boot; unset in production the server refuses to start, because the alternative is silent feature loss |
