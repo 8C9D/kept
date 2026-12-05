@@ -14,7 +14,8 @@
 	     __HOME__ with your home directory.
 	  2. Create ~/.kept/backup.env (chmod 600). Secrets live in that file,
 	     never in this plist. In wrangler mode it needs:
-	       DATABASE_URL            the DIRECT non-pooler Neon endpoint
+	       DATABASE_URL            the DIRECT non-pooler Neon endpoint,
+	                               with sslmode=verify-full (Runbook §4)
 	                               (pg_dump needs session semantics PgBouncer
 	                               does not give)
 	       BACKUP_LOCAL_DIR        absolute path, e.g. "$HOME/.kept/backups"

@@ -6,6 +6,7 @@ import {
   manifestKey,
   separateDatabasePassword,
   timestampKey,
+  withSystemRootsForLibpq,
   type BackupConfig,
 } from "./backupConfig.js";
 import {
@@ -203,7 +204,7 @@ async function takeDump(config: BackupConfig, takenAt: Date): Promise<DumpFile> 
   const key = timestampKey(takenAt);
   const path = join(config.localDir, key);
   const partial = `${path}.partial`;
-  const { url, password } = separateDatabasePassword(config.databaseUrl);
+  const { url, password } = separateDatabasePassword(withSystemRootsForLibpq(config.databaseUrl));
   try {
     await writeFile(partial, "", { mode: 0o600 });
     await runTool("pg_dump", [url, "-Fc", "-f", partial], {

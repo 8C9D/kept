@@ -4,6 +4,16 @@ Append-only.
 One dated entry per decision: what was decided, what was rejected, and why.
 Ordered newest-first by decision date: a new entry is inserted at the top, never at the bottom, and a late-reconstructed entry files under the date the decision was made, not the date it was written.
 
+## 2026-12-05 - The backup's dump connection verifies Neon's certificate
+
+*Decided by the owner on 2026-12-05, after a first ruling ("pin `sslmode=verify-full`, behaviour unchanged") was found to break the dump before it was applied.*
+
+**Found.** `~/.kept/backup.env` said `sslmode=require`. node-pg treats that as verify-full and warns on every run that it will stop doing so; libpq treats it as encrypt-without-checking, so `pg_dump` - the connection that copies every tax record - never verified Neon's certificate. Pinning `verify-full` in the file alone would have broken the dump: probed from the laptop the same day, libpq at `verify-full` with no root setting was refused (`root certificate file "~/.postgresql/root.crt" does not exist`), and with `sslrootcert=system` it connected. node-pg cannot take that parameter: it reads `sslrootcert` as a file path.
+
+**Decided: `verify-full` in the file, `sslrootcert=system` added by the job for `pg_dump` only** (`withSystemRootsForLibpq`). Both connections now verify; the warning goes. A URL that names its own root, or asks for a weaker mode, passes unchanged, because libpq refuses a weaker mode alongside system roots. Hand use of libpq tools against Neon needs `PGSSLROOTCERT=system` (Runbook §4).
+
+**Rejected:** silencing the warning only (node-pg at verify-full, `pg_dump` left unverified); `uselibpqcompat=true`, which libpq rejects as an unknown URI parameter; a root certificate file under `~/.postgresql`, one more file to keep current when the system store already is.
+
 ## 2026-12-05 - The backup job restores again once after a lost connection, and holds the Mac awake
 
 *Decided by the owner on 2026-12-05, after the 2026-12-04 run failed.*

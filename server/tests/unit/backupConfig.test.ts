@@ -10,6 +10,7 @@ import {
   resolveRestoreImagesConfig,
   separateDatabasePassword,
   timestampKey,
+  withSystemRootsForLibpq,
 } from "../../src/db/backupConfig.js";
 
 /** Split so the fixtures below read as fixtures to the repo's secret hook. */
@@ -308,5 +309,35 @@ describe("the names one run uses", () => {
 
   it("puts a mirrored image under images/mirror/, keeping its key", () => {
     expect(mirrorObjectKey("user/2026/08/photo.jpg")).toBe("images/mirror/user/2026/08/photo.jpg");
+  });
+});
+
+describe("withSystemRootsForLibpq", () => {
+  const NEON = `${PG}kept:s3cret@ep-example.neon.tech/kept`;
+
+  it("names the system roots for a URL that asks for full verification", () => {
+    const url = new URL(withSystemRootsForLibpq(`${NEON}?sslmode=verify-full&channel_binding=require`));
+    expect(url.searchParams.get("sslrootcert")).toBe("system");
+    expect(url.searchParams.get("sslmode")).toBe("verify-full");
+    expect(url.searchParams.get("channel_binding")).toBe("require");
+    expect(url.password).toBe("s3cret");
+  });
+
+  it("leaves a URL alone that names its own root", () => {
+    const own = `${NEON}?sslmode=verify-full&sslrootcert=%2Fetc%2Fneon.pem`;
+    expect(withSystemRootsForLibpq(own)).toBe(own);
+  });
+
+  it("adds nothing to a weaker mode, where libpq would refuse system roots", () => {
+    for (const url of [`${NEON}?sslmode=require`, `${NEON}?sslmode=disable`, `${PG}kept:kept@localhost:5432/kept`]) {
+      expect(withSystemRootsForLibpq(url)).toBe(url);
+    }
+  });
+
+  it("keeps the password out of argv when the two are combined, as the dump does", () => {
+    const { url, password } = separateDatabasePassword(withSystemRootsForLibpq(`${NEON}?sslmode=verify-full`));
+    expect(password).toBe("s3cret");
+    expect(url).not.toContain("s3cret");
+    expect(new URL(url).searchParams.get("sslrootcert")).toBe("system");
   });
 });

@@ -264,6 +264,30 @@ export function separateDatabasePassword(databaseUrl: string): {
   return { url: parsed.toString(), password: inAuthority ?? inQuery ?? undefined };
 }
 
+/**
+ * The URL as pg_dump should see it: one that asks for full verification and
+ * names no root certificate gets `sslrootcert=system`, the operating system's
+ * trusted roots (libpq 16+, which Runbook §4 already requires).
+ *
+ * Only on the way to libpq. libpq given `sslmode=verify-full` alone looks for
+ * `~/.postgresql/root.crt` and refuses to connect without it, while node-pg
+ * reads `sslrootcert` as a file path and fails on `system`. So backup.env holds
+ * `sslmode=verify-full`, which node-pg already verifies against Node's own
+ * roots, and the dump gets the same check through this. Until 2026-12-05 the
+ * URL said `sslmode=require`: node-pg treated that as verify-full (with a
+ * warning every run) and libpq as encrypt-without-checking, so the dump
+ * connection never verified Neon's certificate.
+ */
+export function withSystemRootsForLibpq(databaseUrl: string): string {
+  const parsed = new URL(databaseUrl);
+  const mode = parsed.searchParams.get("sslmode");
+  if ((mode !== "verify-full" && mode !== "verify-ca") || parsed.searchParams.has("sslrootcert")) {
+    return databaseUrl;
+  }
+  parsed.searchParams.set("sslrootcert", "system");
+  return parsed.toString();
+}
+
 /** The Postgres tools one run needs: a real restore needs a real cluster. */
 export const PG_TOOLS = ["pg_dump", "pg_restore", "initdb", "pg_ctl"] as const;
 export type PgTool = (typeof PG_TOOLS)[number];

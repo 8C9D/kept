@@ -275,8 +275,8 @@ The dump below is what retention actually rests on. Take one on a schedule, keep
 `pg_dump` must be version 16 or newer. If it is not installed locally, the Postgres container has it:
 
 ```sh
-# From a local install:
-pg_dump "$DATABASE_URL" -Fc -f kept-$(date +%Y%m%d).dump
+# From a local install (PGSSLROOTCERT=system: backup.env's URL says sslmode=verify-full, §4):
+PGSSLROOTCERT=system pg_dump "$DATABASE_URL" -Fc -f kept-$(date +%Y%m%d).dump
 
 # Or, with no local install, using the same version the database runs:
 docker run --rm -v "$PWD:/out" postgres:16 \
@@ -299,12 +299,14 @@ Keep the file. It is a tax record.
 **What it needs in `~/.kept/backup.env`** (chmod 600, every value quoted: the file is sourced by zsh and a Neon URL carries `&`):
 
 ```
-DATABASE_URL            # the DIRECT (non-pooler) Neon endpoint: pg_dump needs session semantics
+DATABASE_URL            # the DIRECT (non-pooler) Neon endpoint: pg_dump needs session semantics; sslmode=verify-full
 BACKUP_LOCAL_DIR        # absolute, e.g. "$HOME/.kept/backups"
 BACKUP_TRANSPORT        # wrangler
 BACKUP_SOURCE_BUCKET    # kept
 BACKUP_STORAGE_BUCKET   # kept-backups - NEVER the image bucket
 ```
+
+**`sslmode=verify-full`, not `require` (2026-12-05).** node-pg verifies Neon's certificate either way (it warned on every run that `require` is an alias it will stop honouring), but libpq reads `require` as encrypt-without-checking, so the dump never verified who it was talking to. libpq given `verify-full` alone looks for `~/.postgresql/root.crt` and refuses, so the job hands `pg_dump` the URL with `sslrootcert=system` added (`withSystemRootsForLibpq`); node-pg would read that as a file path, which is why it is not in the file. **By hand**, prefix libpq tools with `PGSSLROOTCERT=system` (`psql`, `pg_dump`), and only for commands aimed at Neon: libpq refuses a weaker mode alongside system roots, so a global setting breaks the throwaway cluster.
 
 `wrangler` is the transport because its OAuth login reads and writes R2 objects, which is why no R2 API token is needed; nobody can script minting one, and the job waited 72 days for it. Run `wrangler whoami` if a run reports it cannot authenticate. `BACKUP_TRANSPORT=s3` plus `BACKUP_STORAGE_ENDPOINT`, `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY` uses one token scoped to both buckets instead.
 
@@ -427,7 +429,7 @@ An expired zip is not a lost export: `GET /api/export/:id` reports the job as `e
 UPDATE users SET token_version = token_version + 1 WHERE id = '<user id>';
 ```
 
-**Look at what is in there.** The Neon console, or `psql` from the laptop with the `DATABASE_URL` that `~/.kept/backup.env` carries (§4). The VM has no `psql`; read production from the laptop, not from the container.
+**Look at what is in there.** The Neon console, or `psql` from the laptop with the `DATABASE_URL` that `~/.kept/backup.env` carries, prefixed `PGSSLROOTCERT=system` (§4). The VM has no `psql`; read production from the laptop, not from the container.
 
 **Parser accuracy** (§7.3's measurement, which accrues through ordinary use):
 
