@@ -16,6 +16,7 @@ import {
   type BackupWorld,
   type SeededImage,
 } from "../helpers/backupWorld.js";
+import { startConnectionDropper } from "../helpers/connectionDropper.js";
 import { createFakeWrangler, type FakeWrangler } from "../helpers/fakeWrangler.js";
 
 /** Split so the fixtures below read as fixtures to the repo's secret hook. */
@@ -415,6 +416,46 @@ psql "${world.sourceUrl}" -q -c "insert into users (apple_sub) values ('writer-$
       const lastRun = world.readJson("last-run.json");
       expect(await offsiteDumps()).toEqual([lastRun.dump.key]);
       expectNoClusterLeft();
+    });
+
+    it("restores again once when the source connection drops under the comparison", async () => {
+      await world.seed();
+      // 2026-12-04: the Mac slept mid-run and the Neon connection came back as
+      // read ETIMEDOUT, failing a backup whose dump was perfectly good.
+      const dropper = await startConnectionDropper(world.sourceUrl, 1);
+      try {
+        const result = await world.runBackup({ DATABASE_URL: dropper.url });
+
+        expect(result.code, result.output).toBe(0);
+        expect(dropper.dropped()).toBe(1);
+        expect(result.output).toContain("restore: the connection dropped");
+        const lastRun = world.readJson("last-run.json");
+        expect(lastRun.ok).toBe(true);
+        expect(lastRun.warnings).toEqual([expect.stringContaining("restoring again once")]);
+        expect(world.readJson("last-success.json").tableCounts.users).toBe(2);
+        expect(await offsiteDumps()).toEqual([lastRun.dump.key]);
+        expectNoClusterLeft();
+      } finally {
+        await dropper.close();
+      }
+    });
+
+    it("fails the restore step when the connection drops twice, and still sends the dump", async () => {
+      await world.seed();
+      const dropper = await startConnectionDropper(world.sourceUrl, 2);
+      try {
+        const result = await world.runBackup({ DATABASE_URL: dropper.url });
+
+        expect(result.code).toBe(1);
+        expect(dropper.dropped()).toBe(2);
+        expect(result.output).toContain("FAILED: restore: Error: read ECONNRESET");
+        expect(existsSync(join(world.localDir, "last-success.json"))).toBe(false);
+        const lastRun = world.readJson("last-run.json");
+        expect(await offsiteDumps()).toEqual([lastRun.dump.key]);
+        expectNoClusterLeft();
+      } finally {
+        await dropper.close();
+      }
     });
 
     it("calls an empty database verifying nothing", async () => {

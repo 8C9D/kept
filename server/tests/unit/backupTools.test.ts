@@ -1,12 +1,14 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseError } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   RETRY_BACKOFF_MS,
   ToolFailedError,
   describeFailure,
   forEachConcurrently,
+  isDroppedConnection,
   preflightProblems,
   retrying,
   runTool,
@@ -250,5 +252,56 @@ describe("forEachConcurrently", () => {
 
   it("does nothing for an empty list", async () => {
     await expect(forEachConcurrently([], 2, async () => {})).resolves.toBeUndefined();
+  });
+});
+
+describe("isDroppedConnection", () => {
+  const systemError = (code: string, syscall = "read") =>
+    Object.assign(new Error(`${syscall} ${code}`), { code, syscall });
+  const sqlState = (code: string) => {
+    const error = new DatabaseError("terminating connection", 0, "error");
+    error.code = code;
+    return error;
+  };
+
+  it("says yes to the 2026-12-04 failure: a TLS read that timed out across a sleep", () => {
+    expect(isDroppedConnection(systemError("ETIMEDOUT"))).toBe(true);
+  });
+
+  it.each(["ECONNRESET", "EPIPE", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH"])(
+    "says yes to the socket code %s",
+    (code) => {
+      expect(isDroppedConnection(systemError(code))).toBe(true);
+    },
+  );
+
+  it.each(["08006", "08001", "57P01", "57P03"])("says yes to the SQLSTATE %s", (code) => {
+    expect(isDroppedConnection(sqlState(code))).toBe(true);
+  });
+
+  it("says yes to node-pg's codeless losses", () => {
+    expect(isDroppedConnection(new Error("Connection terminated unexpectedly"))).toBe(true);
+    expect(isDroppedConnection(new Error("Connection terminated due to connection timeout"))).toBe(true);
+    expect(isDroppedConnection(new Error("timeout exceeded when trying to connect"))).toBe(true);
+  });
+
+  it("looks inside an AggregateError, the shape of a refused localhost connect", () => {
+    const refused = new AggregateError([systemError("ECONNREFUSED", "connect")], "");
+    expect(isDroppedConnection(refused)).toBe(true);
+    expect(isDroppedConnection(new AggregateError([new Error("no")], ""))).toBe(false);
+  });
+
+  it("says no to work that failed on its merits, which would fail the same way again", () => {
+    expect(isDroppedConnection(sqlState("42P01"))).toBe(false);
+    expect(isDroppedConnection(sqlState("57014"))).toBe(false);
+    expect(isDroppedConnection(new ToolFailedError("pg_restore", 1, "exited with code 1"))).toBe(false);
+    expect(isDroppedConnection(systemError("ENOENT", "spawn"))).toBe(false);
+    expect(isDroppedConnection(new Error("pg_dump wrote an empty file"))).toBe(false);
+  });
+
+  it("says no to things that are not errors", () => {
+    expect(isDroppedConnection(undefined)).toBe(false);
+    expect(isDroppedConnection("ETIMEDOUT")).toBe(false);
+    expect(isDroppedConnection({ code: "ETIMEDOUT" })).toBe(false);
   });
 });

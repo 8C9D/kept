@@ -40,8 +40,10 @@ import {
 } from "./backupReport.js";
 import {
   describeFailure,
+  isDroppedConnection,
   preflightProblems,
   runTool,
+  sleep,
 } from "./backupTools.js";
 import { createBackupTransport } from "./backupTransport.js";
 import { receiptImages, users } from "./schema.js";
@@ -64,6 +66,13 @@ import { receiptImages, users } from "./schema.js";
 
 /** A judgement: the dump was 173 KB in October 2026. Bounds a stuck pg_dump. */
 const DUMP_TIMEOUT_MS = 30 * 60_000;
+
+/**
+ * The pause before restoring again after a dropped connection. A judgement: on
+ * 2026-12-04 the network was usable within seconds of the wake that surfaced
+ * the drop (the off-site upload that followed took 7 s).
+ */
+const RECONNECT_PAUSE_MS = 5_000;
 
 interface DumpFile {
   key: string;
@@ -171,7 +180,7 @@ async function dumpAndCompare(
   console.log(`Dump written: ${dump.key}, ${dump.bytes} bytes, sha256 ${dump.sha256}`);
 
   try {
-    const restored = await restoreAndCompare(config, dump, log);
+    const restored = await restoreAndCompareOnceMoreIfDropped(config, dump, log);
     console.log("Restored into a throwaway cluster and compared with the source.");
     return { dump, restored };
   } catch (error) {
@@ -213,6 +222,29 @@ async function takeDump(config: BackupConfig, takenAt: Date): Promise<DumpFile> 
   } catch (error) {
     await rm(partial, { force: true });
     throw error;
+  }
+}
+
+/**
+ * A lost connection gets one more whole attempt - a fresh cluster and fresh
+ * connections, against the same dump - and is recorded as a warning, so the
+ * run says it happened. Anything else, and a second loss, throws as it always
+ * did and fails the restore step.
+ */
+async function restoreAndCompareOnceMoreIfDropped(
+  config: BackupConfig,
+  dump: DumpFile,
+  log: BackupLog,
+): Promise<VerifiedRestore> {
+  try {
+    return await restoreAndCompare(config, dump, log);
+  } catch (error) {
+    if (!isDroppedConnection(error)) {
+      throw error;
+    }
+    log.warn(`restore: the connection dropped (${describeFailure(error)}); restoring again once`);
+    await sleep(RECONNECT_PAUSE_MS);
+    return restoreAndCompare(config, dump, log);
   }
 }
 

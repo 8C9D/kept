@@ -15,10 +15,11 @@ import { NOTICE_FILE, NOTICE_TEXT } from "../../src/db/backupPrune.js";
 import { SERVER_DIR } from "../helpers/backupWorld.js";
 
 /**
- * `server/ops/kept-backup.sh`, for what it does with the job's notice. The real
- * script text with two substitutions and nothing else: `osascript` becomes a
- * recorder, because a test must not post "a deleted account" to the owner's screen,
- * and `npm run db:backup` becomes a stand-in that exits as told.
+ * `server/ops/kept-backup.sh`, for what it does with the job's notice and with
+ * sleep. The real script text with three substitutions and nothing else:
+ * `osascript` becomes a recorder, because a test must not post "a deleted
+ * account" to the owner's screen, `caffeinate` becomes a recorder too, and
+ * `npm run db:backup` becomes a stand-in that exits as told.
  *
  * macOS only, as the script is: Linux CI has no zsh or osascript to speak of. This
  * is the one backup test that skips rather than fails, because here a skip is not
@@ -29,6 +30,7 @@ describe.runIf(process.platform === "darwin")("kept-backup.sh and the notice", (
   let root: string;
   let localDir: string;
   let calls: string;
+  let caffeinateCalls: string;
   let script: string;
 
   beforeEach(() => {
@@ -39,6 +41,11 @@ describe.runIf(process.platform === "darwin")("kept-backup.sh and the notice", (
     mkdirSync(join(root, "home", ".kept"), { recursive: true });
     mkdirSync(join(root, "server", "ops"), { recursive: true });
     writeFileSync(calls, "");
+    caffeinateCalls = join(root, "caffeinate-calls");
+
+    const caffeinate = join(root, "caffeinate");
+    writeFileSync(caffeinate, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${caffeinateCalls}"\n`);
+    chmodSync(caffeinate, 0o755);
 
     const osascript = join(root, "osascript");
     writeFileSync(
@@ -56,11 +63,15 @@ describe.runIf(process.platform === "darwin")("kept-backup.sh and the notice", (
 
     const source = readFileSync(join(SERVER_DIR, "ops", "kept-backup.sh"), "utf8");
     expect(source).toContain("/usr/bin/osascript");
+    expect(source).toMatch(/^\/usr\/bin\/caffeinate -i -s -w \$\$ &$/m);
     expect(source).toMatch(/^npm run db:backup$/m);
     script = join(root, "server", "ops", "kept-backup.sh");
     writeFileSync(
       script,
-      source.replaceAll("/usr/bin/osascript", osascript).replace(/^npm run db:backup$/m, job),
+      source
+        .replaceAll("/usr/bin/osascript", osascript)
+        .replace("/usr/bin/caffeinate", caffeinate)
+        .replace(/^npm run db:backup$/m, job),
     );
   });
 
@@ -75,14 +86,16 @@ describe.runIf(process.platform === "darwin")("kept-backup.sh and the notice", (
     );
 
   function runScript(env: Record<string, string> = {}, signalWhenStarted?: NodeJS.Signals) {
-    return new Promise<{ code: number | null; elapsedMs: number }>((resolve, reject) => {
+    return new Promise<{ code: number | null; elapsedMs: number; pid: number | undefined }>((resolve, reject) => {
       const startedAt = Date.now();
       const child = spawn("/bin/zsh", [script], {
         env: { HOME: join(root, "home"), PATH: process.env.PATH, ...env },
         stdio: "ignore",
       });
       child.once("error", reject);
-      child.once("close", (code) => resolve({ code, elapsedMs: Date.now() - startedAt }));
+      child.once("close", (code) =>
+        resolve({ code, elapsedMs: Date.now() - startedAt, pid: child.pid }),
+      );
       if (signalWhenStarted !== undefined) {
         const wait = setInterval(() => {
           if (existsSync(join(root, "job-started"))) {
@@ -162,6 +175,21 @@ describe.runIf(process.platform === "darwin")("kept-backup.sh and the notice", (
     expect(elapsedMs).toBeLessThan(15_000);
     expect(recorded()).toContain(NOTICE_TEXT);
     expect(existsSync(noticePath())).toBe(false);
+  });
+
+  // 2026-12-04: launchd started the missed 02:00 slot in a two-second DarkWake
+  // on battery, the Mac slept again under the job, and the restore check lost
+  // its connection to Neon.
+  it("holds off sleep for as long as the script itself runs", async () => {
+    writeEnv();
+    const { code, pid } = await runScript({ JOB_EXIT: "1" });
+
+    expect(code).toBe(1);
+    // Backgrounded, so it may still be writing when the script has exited.
+    for (let waited = 0; !existsSync(caffeinateCalls) && waited < 2_000; waited += 20) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(readFileSync(caffeinateCalls, "utf8")).toBe(`-i -s -w ${pid}\n`);
   });
 
   it("survives every exit before BACKUP_LOCAL_DIR is known", async () => {

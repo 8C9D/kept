@@ -92,6 +92,16 @@ if ! cd "${0:A:h}/.."; then
   exit 78
 fi
 
+# Held for exactly as long as this script runs (-w $$). launchd starts a missed
+# 02:00 slot in whatever wake comes next, and on battery that can be a DarkWake
+# of two seconds: on 2026-12-04 the job started in one, the Mac slept again under
+# it, and the restore check's connection to Neon timed out an hour later. -i holds
+# off idle sleep; -s also holds off system sleep, which macOS honours only on AC.
+# Neither keeps a closed lid on battery awake, and whether -i holds a DarkWake
+# open is not yet proven, which is why the job also restores again once after a
+# dropped connection (backupRun.ts).
+/usr/bin/caffeinate -i -s -w $$ &
+
 npm run db:backup
 # Not `status`: zsh reserves that name as a read-only alias of $?, and assigning
 # to it aborts the script, losing the exit code and the notification together.

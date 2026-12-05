@@ -4,6 +4,18 @@ Append-only.
 One dated entry per decision: what was decided, what was rejected, and why.
 Ordered newest-first by decision date: a new entry is inserted at the top, never at the bottom, and a late-reconstructed entry files under the date the decision was made, not the date it was written.
 
+## 2026-12-05 - The backup job restores again once after a lost connection, and holds the Mac awake
+
+*Decided by the owner on 2026-12-05, after the 2026-12-04 run failed.*
+
+**What happened.** The 02:00 run started at 02:10 in a two-second DarkWake on battery (pmset log), the Mac went back to sleep under it, and the restore check's TLS connection to Neon surfaced as `read ETIMEDOUT` at the 03:14 wake. The dump was written, sent off-site and read back; only the verification failed, so the night has no green run. The 2026-12-02 run logged the same error on an idle connection and survived it by luck of timing.
+
+**Decided: one more whole restore after a lost connection.** A socket-level error, a class 08 SQLSTATE or 57P01-57P03, or node-pg's codeless "Connection terminated" restores the same dump again into a fresh cluster after 5 s, and the run records a warning, so the green run still says it happened. A second loss, and every other failure (pg_restore exiting non-zero, a query failing on its merits), fails the step exactly as before. A proxy in the test suite resets the job's first non-pg_dump connection at its first query; without the change that test reproduces the 2026-12-04 failure line for line.
+
+**Decided: `caffeinate -i -s -w $$` for the life of `kept-backup.sh`.** Verified to hold a PreventUserIdleSystemSleep assertion while the script runs and release it when the script exits. Not verified: whether that assertion holds a DarkWake open on battery, which needs a night the Mac sleeps. `-s` counts only on AC. A closed lid on battery sleeps regardless, which is why the retry exists and the assertion is not relied on alone.
+
+**Rejected:** retrying on any failure (a deterministic failure would run twice and still fail, doubling the noise); scheduling a wake with `pmset schedule` (a system power setting, not the job's to change).
+
 ## 2026-12-01 - Kept goes to the App Store as a public listing, with AI consent, a usage-data opt-out and an honest deletion promise
 
 *Decided by the owner on 2026-12-01, after the release checklist (`docs/Release-Checklist.md`) and research into Apple's current rules surfaced four questions. Decided, not built: each is a Phase 1 item of that checklist.*

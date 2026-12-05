@@ -208,6 +208,51 @@ export function describeFailure(error: unknown): string {
   return summary.endsWith(": ") && typeof code === "string" ? `${summary}${code}` : summary;
 }
 
+/** Socket-level codes for a connection that went away or could not be made. */
+const DROPPED_SOCKET_CODES = new Set([
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EPIPE",
+  "ECONNREFUSED",
+  "ECONNABORTED",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "ENETDOWN",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+]);
+
+/** SQLSTATEs the server sends when it is the one ending the connection. */
+const DROPPED_SQLSTATES = new Set(["57P01", "57P02", "57P03"]);
+
+/**
+ * Whether `error` says the connection was lost, rather than that the work was
+ * wrong. Only the first kind is worth doing again: a query that failed on its
+ * merits, or a pg_restore that exited non-zero, fails the same way twice.
+ *
+ * The case this exists for (2026-12-04): the Mac slept on battery in the middle
+ * of the restore check, and the TLS connection to Neon came back from the sleep
+ * as `read ETIMEDOUT`. Class 08 is SQLSTATE's own "connection exception";
+ * node-pg's "Connection terminated" errors carry no code at all, so they are
+ * matched by their text, which is node-pg's own and never a row value.
+ */
+export function isDroppedConnection(error: unknown): boolean {
+  if (error instanceof AggregateError) {
+    return error.errors.some(isDroppedConnection);
+  }
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === "string") {
+    return DROPPED_SOCKET_CODES.has(code) || DROPPED_SQLSTATES.has(code) || /^08[0-9A-Z]{3}$/.test(code);
+  }
+  return (
+    error.message.startsWith("Connection terminated") ||
+    error.message === "timeout exceeded when trying to connect"
+  );
+}
+
 export type Sleep = (ms: number) => Promise<void>;
 
 export const sleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
