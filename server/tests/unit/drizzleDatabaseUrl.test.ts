@@ -7,10 +7,12 @@ import {
 /**
  * Three branches, and the middle one is the whole point.
  *
- * `fly ssh console -C "npm run db:migrate"` runs with NODE_ENV=production; if
- * DATABASE_URL is not in that environment the old config handed drizzle-kit a
- * localhost URL and the operator got ECONNREFUSED against a database that was
- * never the target. Loud, but about the wrong thing.
+ * `ops/prod/deploy.sh --migrate` runs `npm run db:migrate` in a container of
+ * the production image, with NODE_ENV=production (as `fly ssh console -C "npm
+ * run db:migrate"` did on Fly, until 2026-10-02); if DATABASE_URL is not in
+ * that environment the old config handed drizzle-kit a localhost URL and the
+ * operator got ECONNREFUSED against a database that was never the target.
+ * Loud, but about the wrong thing.
  */
 
 const NEON_URL =
