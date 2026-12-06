@@ -44,7 +44,8 @@ A missing one stops the process at startup with the name in the message, rather 
 | `STORAGE_ACCESS_KEY_ID` | yes in production | R2 API token access key |
 | `STORAGE_SECRET_ACCESS_KEY` | yes in production | R2 API token secret |
 | `STORAGE_REGION` | no | Defaults to `auto`, which is right for R2 |
-| `EDGE_SHARED_SECRET` | no, but see below | Any random string. When set, the origin serves only requests carrying it in `x-kept-edge-secret`, which Cloudflare adds. Unset, the origin answers anyone who reaches it around the edge - behind the tunnel nobody can, but the Fly fallback's `fly.dev` hostname is public (§5) |
+| `STORAGE_FORCE_PATH_STYLE` | no | Path-style bucket addressing, on unless set to exactly `false`. Right for MinIO and harmless for R2, which accepts both styles; unset in production |
+| `EDGE_SHARED_SECRET` | no, but see below | Any random string. When set, the origin serves only requests carrying it in `x-kept-edge-secret`, which Cloudflare adds. Unset, the origin answers anyone who reaches it around the edge - behind the tunnel nobody can, so the secret is defence in depth (§5; the Fly app's public `fly.dev` hostname, the original reason for it, went with the app on 2026-11-21) |
 | `APPLE_WEB_CLIENT_ID` | no; required for web sign-in | The Apple Services ID the web client's Sign in with Apple mints tokens against (`com.arthurzhang.kept.web`). Unset, the verifier accepts exactly the iOS audience - the pre-wave-7 behaviour |
 | `WEB_ORIGIN` | no; required for the web client | Comma-separated browser origins granted CORS (`https://keptapp.net` once web/ is deployed). Unset in production nothing is granted; unset in development the Vite origin `http://localhost:5173` is the default |
 | `APPLE_TEAM_ID` | no; **all three or none**, and see below | The 10-character Team ID, the client secret's issuer |
@@ -158,7 +159,7 @@ What to verify: the first scheduled run actually produced a file at the destinat
 Chosen 2026-08-16: a second R2 bucket, `kept-backups`, in the same Cloudflare account as the images, under no lifecycle rule.
 The accepted caveat is that a Cloudflare account compromise reaches both the receipt images and the dumps; a destination at a separate provider was the stricter alternative, and it was rejected.
 Still open as of 2026-08-16: the `kept-backups` bucket exists, but nothing schedules the dump yet and no dump file has been verified - this is the one first-deploy item left.
-Progress 2026-08-18: the tooling now exists - `npm run db:backup` (dump, upload, size-check, sha256) and the launchd template `server/ops/net.keptapp.backup.plist` (§4, "The scheduled dump").
+Progress 2026-08-18: the tooling now exists - `npm run db:backup` (dump, upload, size-check, sha256) and the launchd template `server/ops/net.keptapp.backup.plist` (replaced 2026-10-31 by `server/ops/com.arthurzhang.kept-backup.plist`; §4, "The scheduled dump").
 Executed 2026-08-20 to the token boundary: `~/.kept/backup.env` written (production direct-endpoint `DATABASE_URL`; quoting and `PATH` facts in §4), the agent installed and loaded (nightly 02:00, refusing loudly to its log until the token exists), the full dump→upload→size-check→sha256 path rehearsed end to end against the dev database and a local `kept-backups` MinIO bucket, and the §4 drill run against a manual production dump - row counts verified 1/0/0/0, the image leg refused as vacuous because production holds no images yet, which is the verifier working as designed.
 *(Superseded 2026-10-31: the job no longer needs that token. §4 has the current procedure.)*
 

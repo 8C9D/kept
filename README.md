@@ -4,11 +4,11 @@ Kept is a receipt-capture system for small-business bookkeeping. You scan a
 paper receipt with your phone, the app reads it on-device and shows you what it
 read as an editable form, and once you confirm the numbers the record is the
 server's. At year end the server assembles the whole period into a single
-archive an accountant can open. About 34,000 lines of Swift and TypeScript: a
-SwiftUI iPhone client, a browser client, and the backend that owns every rule
-either of them displays. The backend runs in production in Docker on one
-small VM behind a Cloudflare Tunnel; the iPhone build is on TestFlight and in
-use.
+archive an accountant can open. About 49,000 lines of Swift and TypeScript,
+not counting tests: a SwiftUI iPhone client, a browser client, and the backend
+that owns every rule either of them displays. The backend runs in production in
+Docker on one small VM behind a Cloudflare Tunnel; the iPhone build is on
+TestFlight and in use.
 
 The success test the whole design answers to: a receipt is captured in under a
 minute and never thought about again.
@@ -43,7 +43,7 @@ Three deployables and one rule about where thinking happens.
 arithmetic, export generation, filename derivation, fiscal-period slicing and
 validation all live in the backend — deliberately, so that adding a client does
 not mean reimplementing the money rules. That decision is what let the web
-client be a few hundred lines of React instead of a second engine.
+client be a thin layer of React instead of a second engine.
 
 **Images never transit the API.** A client asks for a presigned URL, PUTs the
 JPEG straight to object storage, and then creates the receipt row referencing
@@ -62,10 +62,18 @@ from the request.
 | `POST /api/receipts/upload-url` | presigned PUT for one image |
 | `POST /api/receipts` | create, pending or confirmed |
 | `GET /api/receipts` | list, filtered and sorted |
+| `GET /api/receipts/summary` | counts and totals for the same filters as the list |
+| `GET /api/receipts/possible-duplicates` | the user's receipts with the same vendor, date and total |
+| `POST /api/receipts/parse` | LLM suggestions for a receipt's text at capture time; writes nothing |
 | `GET/PATCH/DELETE /api/receipts/:id` | detail, edit, soft delete |
-| `GET /api/receipts/options` | the user's own past categories and payment methods |
-| `POST /api/exports`, `GET /api/exports/:id` | start a year-end export, poll it |
-| `GET/PATCH/DELETE /api/me` | profile and account deletion |
+| `POST /api/receipts/:id/restore` | undo a soft delete |
+| `POST /api/receipts/:id/images`, `PUT /api/receipts/:id/images/:page` | add a page, replace a page |
+| `GET /api/receipts/options` | the user's own past vendors, categories and payment methods |
+| `PATCH/DELETE /api/receipts/options/:field` | rename or remove one of those values |
+| `POST /api/export`, `GET /api/export`, `GET /api/export/:id` | start a year-end export, list jobs, poll one |
+| `GET/PATCH/DELETE /api/me` | profile, privacy choices and account deletion |
+| `POST /api/events` | usage events, which never carry a field value |
+| `GET /health` | liveness only, for the container healthcheck |
 
 ## Engineering decisions worth reading
 
@@ -151,7 +159,7 @@ export.
 
 ### The export is the artifact the whole system exists to produce
 
-`POST /api/exports` starts a job; the client polls it. The result is one archive
+`POST /api/export` starts a job; the client polls it. The result is one archive
 containing the period's receipts as **XLSX, CSV and JSON**, plus every image,
 filed under derived names. All three encodings are generated from a single
 column definition (`server/src/export/writeFiles.ts`), so they are the same
@@ -241,7 +249,7 @@ built bundle rather than the source.
 | Data | Postgres (Neon in production), S3-compatible object storage (Cloudflare R2; MinIO locally) |
 | Web | React 19, Vite |
 | Infra | Docker on a VM behind a Cloudflare Tunnel, Cloudflare proxy + rate limiting + Pages, GitHub Actions |
-| Tests | vitest (1,195 backend + 461 web cases), XCTest (762 unit cases, plus UI tests) |
+| Tests | vitest (1,280 backend + 495 web cases), XCTest (816 unit cases, plus UI tests) |
 
 ## Repository map
 
@@ -250,7 +258,8 @@ ios/          SwiftUI client — Capture, Confirm, Outbox, Parsing, Networking, 
 server/       Hono API — routes/, domain/, export/, parse/, storage/, auth/, db/
 web/          React client (see web/README.md for the deployment order)
 docs/         Kept-Build-Spec.md (the design), DECISIONS.md (append-only decision log),
-              Runbook.md (deploy, migrate, roll back, back up, restore), security/
+              Runbook.md (deploy, migrate, roll back, back up, restore),
+              Release-Checklist.md, proposals/, security/
 ```
 
 `docs/Kept-Build-Spec.md` is the current state of the design and
