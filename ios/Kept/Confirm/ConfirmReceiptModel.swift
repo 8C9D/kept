@@ -804,7 +804,11 @@ final class ConfirmReceiptModel: ObservableObject, Identifiable {
         let seedPurchasedAtIso = seed(
             .purchasedAt, suggested: suggestions?.purchasedAt, row: existing.purchasedAt
         ) ?? existing.purchasedAt
-        purchasedDate = ReceiptFormat.pickerDate(fromIso: seedPurchasedAtIso) ?? Date()
+        // An unparseable seed falls back to the person's local today. Not
+        // a raw `Date()`: the pinned picker reads any Date in UTC, so the
+        // current instant shows tomorrow on a Toronto evening.
+        purchasedDate = ReceiptFormat.pickerDate(fromIso: seedPurchasedAtIso)
+            ?? ReceiptFormat.todayPickerDate()
         let seedVendor = seed(.vendor, suggested: suggestions?.vendor, row: existing.vendor)
         vendorText = seedVendor ?? ""
         let seedHstCents = seed(.hstCents, suggested: suggestions?.hstCents, row: existing.hstCents)

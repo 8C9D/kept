@@ -334,6 +334,22 @@ final class ConfirmReceiptModelTests: XCTestCase {
         XCTAssertEqual(model.notesText, "")
     }
 
+    /// A stored date the client cannot read prefills local today as a
+    /// pinned picker's day, never the raw current instant, which the
+    /// pinned picker would show as UTC's day. The model reads the real
+    /// clock, so today is taken on both sides of the init: a midnight
+    /// between them cannot fail the test.
+    func testAnUnparseableStoredDatePrefillsLocalToday() {
+        let receipt = Fixtures.receipt(purchasedAt: "not-a-date", status: .confirmed)
+        let before = ReceiptFormat.todayPickerDate()
+        let model = ConfirmReceiptModel(api: api, detail: Fixtures.detail(receipt: receipt), purpose: .edit)
+        let after = ReceiptFormat.todayPickerDate()
+        XCTAssertTrue(
+            [before, after].contains(model.purchasedDate),
+            "\(model.purchasedDate) is not local today (\(before) or \(after))"
+        )
+    }
+
     // MARK: - Arithmetic
 
     func testArithmeticWarningWhenPartsDoNotReachTotal() {
