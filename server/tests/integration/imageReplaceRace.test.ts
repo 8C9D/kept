@@ -4,6 +4,7 @@ import { receiptImages, receipts } from "../../src/db/schema.js";
 import {
   createTestHarness,
   imageFor,
+  nextSha256,
   receiptBody,
 } from "../helpers/testApp.js";
 
@@ -23,12 +24,6 @@ afterAll(() => harness.close());
 
 let token: string;
 let userId: string;
-let shaCounter = 0;
-
-function nextSha(): string {
-  shaCounter += 1;
-  return shaCounter.toString(16).padStart(64, "0");
-}
 
 beforeEach(async () => {
   await harness.resetDatabase();
@@ -38,7 +33,7 @@ beforeEach(async () => {
 async function createReceipt(): Promise<string> {
   const response = await harness.request(token, "POST", "/api/receipts", {
     ...receiptBody({ status: "confirmed" }),
-    image: imageFor(userId, nextSha()),
+    image: imageFor(userId, nextSha256()),
   });
   expect(response.status).toBe(201);
   return ((await response.json()) as { id: string }).id;
@@ -49,7 +44,7 @@ function replacePage(id: string): Promise<Response> {
     token,
     "PUT",
     `/api/receipts/${id}/images/1`,
-    imageFor(userId, nextSha()),
+    imageFor(userId, nextSha256()),
   );
 }
 

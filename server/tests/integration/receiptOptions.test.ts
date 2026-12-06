@@ -4,6 +4,7 @@ import { receiptFieldOptions, receipts } from "../../src/db/schema.js";
 import {
   createTestHarness,
   imageFor,
+  nextSha256,
   receiptBody,
 } from "../helpers/testApp.js";
 
@@ -37,8 +38,6 @@ beforeEach(async () => {
   ({ token, userId } = await harness.signIn("options-user"));
 });
 
-let shaCounter = 0;
-
 /**
  * Creates through the real route, then stamps `created_at` so recency is a
  * fixture rather than a race: two HTTP round-trips are microseconds apart,
@@ -50,11 +49,9 @@ async function capture(
   fields: Record<string, unknown>,
   createdAt?: Date,
 ): Promise<string> {
-  shaCounter += 1;
-  const sha = shaCounter.toString(16).padStart(64, "0");
   const response = await harness.request(sessionToken, "POST", "/api/receipts", {
     ...receiptBody(fields),
-    image: imageFor(owner, sha),
+    image: imageFor(owner, nextSha256()),
   });
   expect(response.status).toBe(201);
   const { id } = (await response.json()) as { id: string };

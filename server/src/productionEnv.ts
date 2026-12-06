@@ -11,16 +11,16 @@ import { resolveStorageConfig } from "./storage/s3ObjectStorage.js";
  * would RUN but be quietly wrong in production:
  *
  * - No STORAGE_* set falls back to the docker-compose MinIO on localhost,
- *   which does not exist on a Fly machine - the failure would surface as
- *   the first image upload, not at boot.
+ *   which does not exist in the production container - the failure would
+ *   surface as the first image upload, not at boot.
  * - A plain-http storage endpoint would presign http:// URLs, sending
  *   receipt image bytes over cleartext (the audit's N5: the ATS exception,
  *   the API base URL, and the storage endpoint are three separate places
  *   that each have to become HTTPS).
- * - A loopback DATABASE_URL on a Fly machine names a database that is not
- *   there; the deployment target is Neon, whose hostnames are remote by
- *   construction. This is the mirror image of assertLocalDatabase, which
- *   keeps the destructive dev scripts OFF remote databases.
+ * - A loopback DATABASE_URL in the production container names a database
+ *   that is not there; the deployment target is Neon, whose hostnames are
+ *   remote by construction. This is the mirror image of assertLocalDatabase,
+ *   which keeps the destructive dev scripts OFF remote databases.
  * - A DATABASE_URL that does not require TLS sends every receipt field, the
  *   HST, the supplier's GST/HST number and ocr_raw_text over cleartext, for
  *   the same reason the storage endpoint above must be https. `pg`
@@ -90,8 +90,8 @@ export function assertProductionEnv(
   // requirement out of a permission a third party grants (HeadBucket against
   // R2), trading a P1 for a P0. This is deliberately not that shape: it reads
   // a string the operator sets and can see, the message names the exact edit,
-  // and one `fly secrets set` fixes it. Nothing outside this machine has to
-  // agree.
+  // and one edit to /etc/kept/kept.env on the VM fixes it (Runbook §0, "Change
+  // a secret"). Nothing outside this machine has to agree.
   if (!requiresTls(env.DATABASE_URL ?? "")) {
     throw new Error(
       "DATABASE_URL does not require TLS, so receipt data would cross the " +

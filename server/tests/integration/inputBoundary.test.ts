@@ -11,6 +11,7 @@ import type { ParseOcrText } from "../../src/routes/receipts.js";
 import {
   createTestHarness,
   imageFor,
+  nextSha256,
   receiptBody,
 } from "../helpers/testApp.js";
 
@@ -48,7 +49,6 @@ afterAll(() => harness.close());
 
 let token: string;
 let userId: string;
-let shaCounter = 0;
 
 beforeEach(async () => {
   await harness.resetDatabase();
@@ -63,10 +63,9 @@ beforeEach(async () => {
 });
 
 function createBody(fields: Record<string, unknown>) {
-  shaCounter += 1;
   return {
     ...receiptBody(fields),
-    image: imageFor(userId, shaCounter.toString(16).padStart(64, "0")),
+    image: imageFor(userId, nextSha256()),
   };
 }
 

@@ -6,7 +6,7 @@ import { isUniqueViolation } from "../db/errors.js";
 import { exportJobs, users } from "../db/schema.js";
 import { toIsoDate } from "../domain/calendarDate.js";
 import { fiscalPeriodEndingIn } from "../domain/fiscalPeriod.js";
-import { ApiError, notFoundError } from "../http/errors.js";
+import { ApiError, notFoundError, sessionUserGoneError } from "../http/errors.js";
 import { exportRequestSchema } from "../http/schemas.js";
 import {
   parseOrThrow,
@@ -301,7 +301,7 @@ async function resolvePeriod(
     .where(eq(users.id, userId));
   const settings = rows[0];
   if (settings === undefined) {
-    throw new ApiError(401, "unauthorized", "Session user no longer exists");
+    throw sessionUserGoneError();
   }
   const period = fiscalPeriodEndingIn(body.fiscalYearEndingIn, {
     month: settings.month,

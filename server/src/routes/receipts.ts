@@ -126,7 +126,8 @@ export function receiptRoutes(deps: ReceiptRouteDependencies): Hono<AuthedEnv> {
       // The shape this route issues and the shape the create route accepts
       // are one rule; if they ever disagree, uploads would succeed and
       // creates would refuse them. Asserting here keeps the pair honest.
-      throw new Error(`Issued an object key the create route would refuse: ${objectKey}`);
+      // The key stays out of the message: it begins with the user's id.
+      throw new Error("Issued an object key the create route would refuse");
     }
     const uploadUrl = await deps.storage.presignUpload(
       objectKey,
@@ -144,13 +145,7 @@ export function receiptRoutes(deps: ReceiptRouteDependencies): Hono<AuthedEnv> {
     // above, so a key that does not match that exact shape was not issued
     // by us. Accepting an arbitrary key would let a receipt point at (and
     // later presign a download for) an object the user does not own.
-    if (!isIssuedObjectKey(body.image.objectKey, userId)) {
-      throw new ApiError(
-        400,
-        "invalid_request",
-        "image.objectKey was not issued for this user",
-      );
-    }
+    requireIssuedObjectKey(body.image.objectKey, userId, "image.objectKey");
 
     // Explicit field map, not a spread of the parsed body: a spread would
     // silently drop a schema key with no matching column, trading a visible
@@ -510,7 +505,7 @@ export function receiptRoutes(deps: ReceiptRouteDependencies): Hono<AuthedEnv> {
       if (source === undefined) {
         // Not this user's option, or no such option at all - one answer for
         // both, the same isolation rule every :id route follows (spec §3
-        // constraint 4).
+        // constraint 3).
         throw notFoundError();
       }
       const target = locked.find((row) => row.value === body.to);
@@ -782,10 +777,13 @@ export function receiptRoutes(deps: ReceiptRouteDependencies): Hono<AuthedEnv> {
   /**
    * POST /api/receipts/parse - the capture-time LLM parse (2026-09-01).
    *
-   * ⚠ Registered above `/:id` like every other literal path in this router:
-   * Hono matches in registration order, so a `/parse` declared after `/:id`
-   * would be shadowed by it and answered as a receipt lookup for the id
-   * "parse" - a 404 that looks like a missing route rather than a mis-order.
+   * ⚠ Registered above `/:id` like every other literal path in this router,
+   * though it is the GET literals that need it: Hono matches in registration
+   * order, so a `/options` or `/summary` declared after `GET /:id` would be
+   * shadowed by it and answered as a receipt lookup for that id - a 404 that
+   * looks like a missing route rather than a mis-order. There is no
+   * `POST /:id`, so nothing can shadow this route wherever it sits; it stays
+   * with the other literals so the rule has no exception to remember.
    *
    * **Why a synchronous endpoint beside the asynchronous sweep.** The sweep
    * exists so a parse survives restarts and fills `llm_suggestions` for the
@@ -939,7 +937,7 @@ export function receiptRoutes(deps: ReceiptRouteDependencies): Hono<AuthedEnv> {
    *
    * Scoped to the caller's own receipt exactly like every other :id route -
    * a receipt that does not exist, or exists but is someone else's, is a
-   * 404 either way (spec §3 constraint 4). This check is why the row lock
+   * 404 either way (spec §3 constraint 3). This check is why the row lock
    * is taken on `receipts`, not on `receiptImages`: adding a page inserts a
    * row that does not exist yet, so there is no existing receipt_images row
    * whose own user_id could do the scoping the way the replace route below
@@ -950,13 +948,7 @@ export function receiptRoutes(deps: ReceiptRouteDependencies): Hono<AuthedEnv> {
     const body = parseOrThrow(receiptImageSchema, await readJsonBody(c));
     const userId = c.get("userId");
 
-    if (!isIssuedObjectKey(body.objectKey, userId)) {
-      throw new ApiError(
-        400,
-        "invalid_request",
-        "objectKey was not issued for this user",
-      );
-    }
+    requireIssuedObjectKey(body.objectKey, userId, "objectKey");
 
     let created: typeof receiptImages.$inferSelect;
     try {
@@ -981,29 +973,10 @@ export function receiptRoutes(deps: ReceiptRouteDependencies): Hono<AuthedEnv> {
         // correct recovery, not a second failure on top of the first.
         const nextPage = (maxPageRows[0]?.maxPage ?? 0) + 1;
 
-        const inserted = await tx
-          .insert(receiptImages)
-          .values({
-            receiptId: id,
-            userId,
-            page: nextPage,
-            objectKey: body.objectKey,
-            sha256: body.sha256,
-          })
-          .returning();
-        const image = inserted[0];
-        if (image === undefined) {
-          // An insert with .returning() always yields the row; its absence
-          // means something is genuinely broken.
-          throw new Error("Image insert returned no row");
-        }
-        return image;
+        return insertReceiptImage(tx, id, userId, nextPage, body);
       });
     } catch (error) {
-      if (isUniqueViolation(error, "receipt_images_user_id_sha256_uq")) {
-        throw duplicateImageError();
-      }
-      throw error;
+      throw duplicateImageErrorOr(error);
     }
 
     return c.json(await imageResponse(deps.storage, userId, created), 201);
@@ -1066,13 +1039,7 @@ export function receiptRoutes(deps: ReceiptRouteDependencies): Hono<AuthedEnv> {
     const body = parseOrThrow(receiptImageSchema, await readJsonBody(c));
     const userId = c.get("userId");
 
-    if (!isIssuedObjectKey(body.objectKey, userId)) {
-      throw new ApiError(
-        400,
-        "invalid_request",
-        "objectKey was not issued for this user",
-      );
-    }
+    requireIssuedObjectKey(body.objectKey, userId, "objectKey");
 
     let created: typeof receiptImages.$inferSelect;
     try {
@@ -1096,31 +1063,14 @@ export function receiptRoutes(deps: ReceiptRouteDependencies): Hono<AuthedEnv> {
         if (replaced.length === 0) {
           // The receipt is this user's and live, and this page never
           // existed. Still "not found", the same answer as a receipt that
-          // is not theirs (spec §3 constraint 4).
+          // is not theirs (spec §3 constraint 3).
           throw notFoundError();
         }
 
-        const inserted = await tx
-          .insert(receiptImages)
-          .values({
-            receiptId: id,
-            userId,
-            page,
-            objectKey: body.objectKey,
-            sha256: body.sha256,
-          })
-          .returning();
-        const image = inserted[0];
-        if (image === undefined) {
-          throw new Error("Image insert returned no row");
-        }
-        return image;
+        return insertReceiptImage(tx, id, userId, page, body);
       });
     } catch (error) {
-      if (isUniqueViolation(error, "receipt_images_user_id_sha256_uq")) {
-        throw duplicateImageError();
-      }
-      throw error;
+      throw duplicateImageErrorOr(error);
     }
 
     return c.json(await imageResponse(deps.storage, userId, created), 200);
@@ -1690,6 +1640,70 @@ function duplicateImageError(existingReceiptId?: string): ApiError {
 }
 
 /**
+ * What the add-page and replace routes throw when their transaction fails:
+ * the named `duplicate_image` 409 for a collision on the per-user sha256
+ * index, and the original error, untouched, for anything else. The create
+ * route maps the same collision itself, because its 409 also names the
+ * receipt the bytes collided with.
+ */
+function duplicateImageErrorOr(error: unknown): unknown {
+  return isUniqueViolation(error, "receipt_images_user_id_sha256_uq")
+    ? duplicateImageError()
+    : error;
+}
+
+/**
+ * The 400 for a body whose object key the upload-url route did not issue for
+ * this user. `field` is the key's path in the request body - `image.objectKey`
+ * on create, `objectKey` on add-page and replace - so the message names
+ * exactly what was refused.
+ */
+function requireIssuedObjectKey(
+  objectKey: string,
+  userId: string,
+  field: string,
+): void {
+  if (!isIssuedObjectKey(objectKey, userId)) {
+    throw new ApiError(
+      400,
+      "invalid_request",
+      `${field} was not issued for this user`,
+    );
+  }
+}
+
+/**
+ * Records one uploaded page, for add-page and replace alike; the page number
+ * is the only thing that differs between them. The caller holds the
+ * receipt's lock (`lockLiveReceipt`) and has already decided the page.
+ */
+async function insertReceiptImage(
+  tx: DbTransaction,
+  receiptId: string,
+  userId: string,
+  page: number,
+  image: { objectKey: string; sha256: string },
+): Promise<typeof receiptImages.$inferSelect> {
+  const inserted = await tx
+    .insert(receiptImages)
+    .values({
+      receiptId,
+      userId,
+      page,
+      objectKey: image.objectKey,
+      sha256: image.sha256,
+    })
+    .returning();
+  const row = inserted[0];
+  if (row === undefined) {
+    // An insert with .returning() always yields the row; its absence
+    // means something is genuinely broken.
+    throw new Error("Image insert returned no row");
+  }
+  return row;
+}
+
+/**
  * The caller's own live receipt holding this digest, which is what the
  * `(user_id, sha256)` index just collided with.
  *
@@ -2139,12 +2153,12 @@ interface VendorDefaultCandidate {
  * field, not "the vendor's single most recent receipt's two fields", so a
  * category set three visits ago still offers itself even if last week's
  * visit to the same vendor left the field blank. Same recency philosophy as
- * `recentDistinctValues` just above: what was chosen most recently is what
- * is offered.
+ * the options list `rememberFieldOptions` just above feeds: what was chosen
+ * most recently is what is offered.
  *
- * **Confirmed receipts only - deliberately, and not the same rule
- * `recentDistinctValues` uses.** That function counts a pending receipt's
- * value on the reasoning that "a value typed at capture is still a value
+ * **Confirmed receipts only - deliberately, and not the same rule the
+ * options list follows.** `rememberFieldOptions` records a pending receipt's
+ * values too, on the reasoning that "a value typed at capture is still a value
  * the person chose" for the OPTIONS LIST it feeds - a pick-list the person
  * is about to look at and choose from themselves. A default is different in
  * kind: it PREFILLS a field on a different receipt without the person
@@ -2170,7 +2184,7 @@ interface VendorDefaultCandidate {
  * receipts left the column blank. `DISTINCT ON (vendor)` then collapses the
  * (unchanged, per-partition-constant) window columns to one row per vendor.
  * The route scopes the result to the vendors it is already serving before
- * turning it into a response - see routes/receipts.ts's /options handler.
+ * turning it into a response - see the /options handler above.
  */
 async function vendorDefaultCandidates(
   db: Db,

@@ -66,7 +66,12 @@ async function claim() {
     .select({ count: sql<number>`count(*)::int` })
     .from(receiptImages)
     .where(inArray(receiptImages.userId, syntheticIds));
-  const imageCount = imageRows[0]?.count ?? 0;
+  const imageCount = imageRows[0]?.count;
+  if (imageCount === undefined) {
+    // count(*) always yields one row; its absence means something is
+    // genuinely broken, and defaulting to 0 would wave the refusal through.
+    throw new Error("Synthetic image-count query returned no row");
+  }
   if (imageCount > 0) {
     throw new Error(
       `Refusing to claim: ${imageCount} synthetic image row(s) carry object keys ` +

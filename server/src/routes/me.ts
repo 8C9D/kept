@@ -12,7 +12,7 @@ import {
   userEvents,
   users,
 } from "../db/schema.js";
-import { ApiError } from "../http/errors.js";
+import { ApiError, sessionUserGoneError } from "../http/errors.js";
 import { deleteMeSchema, updateMeSchema } from "../http/schemas.js";
 import {
   parseOrThrow,
@@ -114,7 +114,7 @@ export function meRoutes(deps: MeRouteDependencies): Hono<AuthedEnv> {
     if (updatedUser === undefined) {
       // Same impossible-in-practice state loadUser guards: the user row
       // vanished between read and write.
-      throw new ApiError(401, "unauthorized", "Session user no longer exists");
+      throw sessionUserGoneError();
     }
 
     // A yes that was not a yes before (never asked, or declined) makes this
@@ -440,7 +440,7 @@ async function loadUser(db: Db, userId: string) {
   if (user === undefined) {
     // A valid session naming a nonexistent user should be impossible;
     // treat it as an invalid session rather than a 404 on oneself.
-    throw new ApiError(401, "unauthorized", "Session user no longer exists");
+    throw sessionUserGoneError();
   }
   return user;
 }

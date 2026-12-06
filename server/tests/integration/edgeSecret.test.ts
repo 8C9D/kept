@@ -13,8 +13,10 @@ afterAll(async () => {
 /**
  * Cloudflare in front of the origin is what carries the §10B rate limiter,
  * and a limiter is only as real as the origin's refusal to be reached
- * around it: Fly gives every app a public `*.fly.dev` hostname, so without
- * this header check the limiter guards one door of a two-door building.
+ * around it. Behind the Cloudflare Tunnel the VM has no public HTTP port, so
+ * there is no second door and this header check is defence in depth; on Fly,
+ * until 2026-10-02, every app had a public `*.fly.dev` hostname, and without
+ * this header check the limiter guarded one door of a two-door building.
  */
 describe("edge shared secret", () => {
   beforeEach(async () => {

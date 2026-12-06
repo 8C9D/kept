@@ -191,9 +191,9 @@ async function report() {
           ? "neither matched the confirmed value"
           : `${d.matchedConfirmed === "llm" ? "LLM" : "heuristic"} matched the confirmed value`;
       console.log(
-        `  ${FIELD_LABELS[d.field]}: heuristic ${formatValue(d.field, d.heuristicSuggested)}, ` +
-          `LLM ${formatValue(d.field, d.llmSuggested)}, ` +
-          `confirmed ${formatValue(d.field, d.confirmed)} - ${winner} (${context})`,
+        `  ${FIELD_LABELS[d.field]}: heuristic ${formatValue(d.heuristicSuggested)}, ` +
+          `LLM ${formatValue(d.llmSuggested)}, ` +
+          `confirmed ${formatValue(d.confirmed)} - ${winner} (${context})`,
       );
     }
   }
@@ -273,16 +273,13 @@ function printMismatches(
   for (const mismatch of mismatches) {
     const context = `${vendorById.get(mismatch.receiptId)}, ${mismatch.receiptId.slice(0, 8)}`;
     console.log(
-      `  ${FIELD_LABELS[mismatch.field]}: suggested ${formatValue(mismatch.field, mismatch.suggested)}, ` +
-        `confirmed ${formatValue(mismatch.field, mismatch.confirmed)} (${context})`,
+      `  ${FIELD_LABELS[mismatch.field]}: suggested ${formatValue(mismatch.suggested)}, ` +
+        `confirmed ${formatValue(mismatch.confirmed)} (${context})`,
     );
   }
 }
 
-function formatValue(
-  field: Mismatch["field"],
-  value: string | number | null,
-): string {
+function formatValue(value: string | number | null): string {
   if (value === null) {
     return "nothing";
   }

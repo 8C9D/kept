@@ -4,7 +4,7 @@ import { receipts } from "./schema.js";
 
 /**
  * The two conditions every receipt read shares: scoped to the session user
- * (spec §3 constraint 4) and excluding soft-deleted rows. Defined once so a
+ * (spec §3 constraint 3) and excluding soft-deleted rows. Defined once so a
  * handler cannot get one right and the other wrong.
  */
 export function visibleTo(userId: string) {

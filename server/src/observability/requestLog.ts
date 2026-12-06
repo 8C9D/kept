@@ -5,10 +5,10 @@ import { routePath } from "hono/route";
  * How a refusal that answers BEFORE Hono routes names itself in the log's
  * `route` field.
  *
- * These strings are an operator interface, not prose: `fly logs` is grepped
- * and grouped by this exact value, so they stay stable and machine-groupable
- * and are written down in Runbook §7. Neither one carries any part of the
- * request the client sent.
+ * These strings are an operator interface, not prose: `docker compose logs`
+ * on the VM is grepped and grouped by this exact value, so they stay stable
+ * and machine-groupable and are written down in Runbook §7. Neither one
+ * carries any part of the request the client sent.
  */
 export const REFUSAL_LABELS = {
   edgeSecret: "refused:edge-secret",
@@ -37,10 +37,11 @@ export function markRefused(c: Context, label: RefusalLabel): void {
  *
  * Before this, a machine emitted three lines at boot and then nothing: no
  * request rate, no latency, no status codes, and nothing at all for a 400,
- * 401, 403, 404, 409 or 413. `fly logs` after "the app says it can't sync"
- * showed the boot banner and silence, so the first question anyone would ask
- * - is it reaching us at all, and what are we answering? - had no answer on
- * the machine.
+ * 401, 403, 404, 409 or 413. The machine's log (`fly logs` then, on Fly;
+ * `docker compose logs` on the VM since 2026-10-02) after "the app says it
+ * can't sync" showed the boot banner and silence, so the first question
+ * anyone would ask - is it reaching us at all, and what are we answering? -
+ * had no answer on the machine.
  *
  * ⚠ What is deliberately NOT in the line, because this project's logs sit one
  * error-monitor away from leaving the machine (spec §10B):

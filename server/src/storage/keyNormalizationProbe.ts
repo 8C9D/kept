@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import {
   LOCAL_DEV_STORAGE_CONFIG,
-  type S3StorageConfig,
+  makeClient,
   resolveStorageConfig,
 } from "./s3ObjectStorage.js";
 
@@ -29,9 +29,11 @@ import {
  * segment refused.
  *
  * ⚠ It leaves two small objects behind, under a `probe-victim-*` prefix that
- * no user id and no lifecycle rule can collide with. Nothing in this project
- * deletes stored objects (spec §10B), and a diagnostic is a bad reason to
- * introduce the first deletion path. Remove them from the bucket by hand.
+ * no user id and no lifecycle rule can collide with. The one path in this
+ * project that deletes stored objects is account deletion (`DELETE /api/me`,
+ * through `ObjectStorage.delete`; everything else is retained, spec §10B),
+ * and a diagnostic is a bad reason to add a second. Remove them from the
+ * bucket by hand.
  */
 
 interface ProbeResult {
@@ -150,18 +152,6 @@ function describe(error: unknown): string {
     return `${named.name} (${named.$metadata?.httpStatusCode ?? "no status"})`;
   }
   return String(error);
-}
-
-function makeClient(config: S3StorageConfig): S3Client {
-  return new S3Client({
-    endpoint: config.endpoint,
-    region: config.region,
-    credentials: {
-      accessKeyId: config.accessKeyId,
-      secretAccessKey: config.secretAccessKey,
-    },
-    forcePathStyle: config.forcePathStyle,
-  });
 }
 
 await main();

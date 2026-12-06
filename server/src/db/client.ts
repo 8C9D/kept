@@ -3,9 +3,13 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { errorSummary } from "../observability/errorSummary.js";
 import * as schema from "./schema.js";
 
-/** The docker-compose dev database; seed and tests default to it. */
-export const LOCAL_DEV_DATABASE_URL =
-  "postgres://kept:kept@localhost:5432/kept";
+/**
+ * The docker-compose dev database; seed and tests default to it. Defined once,
+ * in drizzleDatabaseUrl.ts, which imports nothing so drizzle.config.ts can load
+ * it; re-exported here for the scripts and tests that import it from this
+ * module.
+ */
+export { LOCAL_DEV_DATABASE_URL } from "./drizzleDatabaseUrl.js";
 
 /**
  * How long a single connection attempt may take before the checkout that asked
@@ -31,7 +35,7 @@ export const LOCAL_DEV_DATABASE_URL =
  * query in the process, and `generateExport` reads a whole fiscal year of rows
  * and streams every image through one connection. Nothing here has measured
  * that against a realistic row count, and a value guessed low truncates an
- * export rather than failing one request. See PROD-READINESS-ROUND-3.md.
+ * export rather than failing one request.
  */
 const CONNECT_TIMEOUT_MS = 10_000;
 

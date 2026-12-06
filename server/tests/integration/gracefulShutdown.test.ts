@@ -7,15 +7,16 @@ import { spawnEntrypoint } from "../helpers/entrypointChild.js";
 
 /**
  * PR-5. src/index.ts registered no signal handler at all, so `kill -TERM` -
- * which is what `fly deploy` and `fly machine stop` amount to - ended the
- * process instantly and severed every request in flight, mid-response, on
- * every deploy.
+ * which is what `docker stop` and a deploy's container swap amount to today,
+ * and what `fly deploy` and `fly machine stop` were taken to amount to on Fly
+ * when this was found - ended the process instantly and severed every request
+ * in flight, mid-response, on every deploy.
  *
  * The claim is about a PROCESS receiving a signal, which is not observable
  * from inside vitest: vitest's own runner owns this process's SIGTERM, and an
  * in-process test of a handler function would pass whether the handler was ever
  * registered or not - the unfalsifiable shape this project has now caught seven
- * times (tests/helpers/poolSurvivalChild.ts, tests/integration/startupProbe.ts).
+ * times (tests/helpers/poolSurvivalChild.ts, tests/integration/startupProbe.test.ts).
  * So the real entrypoint is spawned as a child, signalled, and judged by its
  * exit status, its output, and whether the port came back.
  *
@@ -63,10 +64,11 @@ afterEach(async () => {
 });
 
 describe("the entrypoint's shutdown drain", () => {
-  // Both signals, and SIGINT is not the afterthought of the pair: SIGINT is
-  // what Fly sends a machine it is stopping, and SIGTERM is what a human types.
-  // A handler registered for only the one this test happened to be written
-  // around would be a fix that never fires in production.
+  // Both signals, and neither is the afterthought of the pair: SIGTERM is what
+  // `docker stop` sends the production container, and SIGINT is what Ctrl-C
+  // sends in development - and what Fly sent a machine it was stopping, until
+  // 2026-10-02. A handler registered for only the one this test happened to be
+  // written around would be a fix that never fires in production.
   it.each(["SIGTERM", "SIGINT"] as const)(
     "exits 0 on %s, saying so, and gives the port back",
     async (signalName) => {
@@ -146,10 +148,10 @@ describe("the entrypoint's shutdown drain", () => {
   }, 40_000);
 
   it("stops waiting at its own cap rather than at the platform's SIGKILL", async () => {
-    // A drain with no bound is not a drain, it is a hang that Fly resolves with
-    // SIGKILL after kill_timeout - severing exactly what the drain existed to
-    // protect, and losing the pool teardown as well. This request is never
-    // completed, so only the cap can end the process.
+    // A drain with no bound is not a drain, it is a hang that Docker resolves
+    // with SIGKILL after stop_grace_period - severing exactly what the drain
+    // existed to protect, and losing the pool teardown as well. This request is
+    // never completed, so only the cap can end the process.
     //
     // Falsification, predicted then run:
     //   Predicted: with the cap's `Promise.race` replaced by a bare `await

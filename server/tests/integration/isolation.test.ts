@@ -8,7 +8,7 @@ import {
 } from "../helpers/testApp.js";
 
 /**
- * The security property of the entire project (spec §3 constraint 4):
+ * The security property of the entire project (spec §3 constraint 3):
  * user A can never see, change, or learn about user B's receipts.
  * Every denial must be a 404 - a 403 would confirm the resource exists.
  */

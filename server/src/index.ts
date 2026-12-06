@@ -121,9 +121,12 @@ function resolveAppleSignInKey(
     clientId,
     teamId: env.APPLE_TEAM_ID as string,
     keyId: env.APPLE_SIGN_IN_KEY_ID as string,
-    // Newlines survive `fly secrets set` but not every shell that sets an
-    // env var by hand, so an escaped-newline .p8 is accepted as itself
-    // rather than failing later as an unreadable key.
+    // /etc/kept/kept.env holds each variable as one line, so the .p8's
+    // newlines are written there as literal `\n` (docs/Runbook.md), and not
+    // every shell that sets an env var by hand keeps them either; an
+    // escaped-newline .p8 is accepted as itself rather than failing later as
+    // an unreadable key. (On Fly, until 2026-10-02, `fly secrets set` kept
+    // real newlines; a key with real newlines still passes through as is.)
     privateKey: (env.APPLE_SIGN_IN_PRIVATE_KEY as string).replaceAll(
       "\\n",
       "\n",
@@ -571,9 +574,11 @@ async function settleWithin(
   }
 }
 
-// SIGINT as well as SIGTERM: Fly signals a stopping machine with SIGINT, and
-// Ctrl-C in local development sends the same. Both mean "stop", and only one of
-// them was ever going to be the one that mattered in production.
+// SIGTERM as well as SIGINT: `docker stop`, and the container swap a deploy
+// does, signal the production container with SIGTERM (no stop signal is set in
+// the Dockerfile or ops/prod/docker-compose.prod.yml), and Ctrl-C in local
+// development sends SIGINT. Both mean "stop". On Fly, until 2026-10-02, it was
+// SIGINT that production sent, so which one matters has already changed once.
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => shutdown(signal));
 }

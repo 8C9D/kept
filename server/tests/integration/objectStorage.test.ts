@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createServer, type Socket } from "node:net";
 import { Readable } from "node:stream";
 import {
@@ -10,6 +10,7 @@ import {
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { sha256Hex } from "../../src/db/backupFiles.js";
 import { ObjectNotFoundError } from "../../src/storage/objectStorage.js";
 import {
   LOCAL_DEV_STORAGE_CONFIG,
@@ -201,10 +202,6 @@ function failingAfter(bytes: Buffer, failure: Error): Readable {
   );
 }
 
-function sha256(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
 /**
  * The real multipart path, against MinIO. What this cannot prove is R2's own
  * enforcement of the same-size rule: MinIO accepts mixed part sizes, so a test
@@ -245,7 +242,7 @@ describe("uploadStream against MinIO", () => {
 
     await storage.uploadStream(objectKey, chunked(bytes), "application/zip");
 
-    expect(sha256(await storage.download(objectKey))).toBe(sha256(bytes));
+    expect(sha256Hex(await storage.download(objectKey))).toBe(sha256Hex(bytes));
     const object = await head(objectKey);
     // `-3` is the store's own statement that this went up as three parts.
     expect(object.ETag).toMatch(/-3"$/);
@@ -264,7 +261,7 @@ describe("uploadStream against MinIO", () => {
 
     await storage.uploadStream(objectKey, chunked(bytes), "application/zip");
 
-    expect(sha256(await storage.download(objectKey))).toBe(sha256(bytes));
+    expect(sha256Hex(await storage.download(objectKey))).toBe(sha256Hex(bytes));
     expect((await head(objectKey)).ETag).toMatch(/-1"$/);
   }, 30_000);
 
@@ -450,7 +447,7 @@ describe("downloadStream against MinIO", () => {
     for await (const chunk of body as AsyncIterable<Uint8Array>) {
       received.push(chunk);
     }
-    expect(sha256(Buffer.concat(received))).toBe(sha256(bytes));
+    expect(sha256Hex(Buffer.concat(received))).toBe(sha256Hex(bytes));
   });
 
   it("answers absence on the same contract as download, up front", async () => {

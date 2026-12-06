@@ -37,8 +37,11 @@ export interface AppDependencies {
    * When set, every request must carry this value in `x-kept-edge-secret`,
    * which a Cloudflare Transform Rule adds at the edge. This is what makes
    * the edge rate limiter (spec §4.2 / §10B) enforceable rather than
-   * decorative: without it, anyone who guesses the origin's fly.dev
-   * hostname talks to the origin directly and the limiter never sees them.
+   * decorative on an origin that can be reached around the edge. Behind the
+   * Cloudflare Tunnel the VM has no public HTTP port, so the tunnel is the
+   * only way in and the secret stays as defence in depth; on Fly, until
+   * 2026-10-02, anyone who guessed the origin's fly.dev hostname talked to
+   * the origin directly and the limiter never saw them.
    * Optional so a fresh deployment works before Cloudflare is in front,
    * and absent in local development.
    */

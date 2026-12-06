@@ -1,5 +1,5 @@
 import AdmZip from "adm-zip";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import {
   HeadObjectCommand,
@@ -8,6 +8,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { sha256Hex } from "../../src/db/backupFiles.js";
 import { exportJobs } from "../../src/db/schema.js";
 import {
   DEFAULT_EXPORT_LIMITS,
@@ -87,16 +88,12 @@ beforeEach(async () => {
   usersSeen.add(userId);
 });
 
-function sha256(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
 /** A confirmed receipt whose image is really in MinIO. */
 async function receiptWithImage(
   bytes: Buffer,
   purchasedAt: string,
 ): Promise<{ id: string; objectKey: string }> {
-  const image = imageFor(userId, sha256(bytes));
+  const image = imageFor(userId, sha256Hex(bytes));
   await real.upload(image.objectKey, bytes, "image/jpeg");
   const response = await harness.request(token, "POST", "/api/receipts", {
     ...receiptBody({ status: "confirmed", purchasedAt }),
@@ -224,7 +221,7 @@ describe("a real export through real multipart storage", () => {
     for (const [name, bytes] of expected) {
       const entry = zip.getEntry(name);
       expect(entry).not.toBeNull();
-      expect(sha256(entry?.getData() as Buffer)).toBe(sha256(bytes as Buffer));
+      expect(sha256Hex(entry?.getData() as Buffer)).toBe(sha256Hex(bytes as Buffer));
       expect(entry?.header.method).toBe(8); // DEFLATED
     }
     for (const name of ["receipts-2026.csv", "receipts-2026.json"]) {

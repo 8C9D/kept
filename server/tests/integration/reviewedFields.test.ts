@@ -5,6 +5,7 @@ import type { OcrFieldSuggestions } from "../../src/domain/ocrSuggestions.js";
 import {
   createTestHarness,
   imageFor,
+  nextSha256,
   receiptBody,
 } from "../helpers/testApp.js";
 
@@ -45,8 +46,6 @@ beforeEach(async () => {
   ({ token, userId } = await harness.signIn("reviewed-fields-user"));
 });
 
-let shaCounter = 0;
-
 const HEURISTIC: OcrFieldSuggestions = {
   vendor: "HEURSITIC VENDOR",
   purchasedAt: "2026-03-15",
@@ -74,12 +73,10 @@ const LLM: OcrFieldSuggestions = {
 async function create(
   fields: Record<string, unknown>,
 ): Promise<ReceiptResponse> {
-  shaCounter += 1;
-  const sha = shaCounter.toString(16).padStart(64, "0");
   const body = receiptBody({
     ocrSuggestions: HEURISTIC,
     ...fields,
-    image: imageFor(userId, sha),
+    image: imageFor(userId, nextSha256()),
   });
   const response = await harness.request(token, "POST", "/api/receipts", body);
   expect(response.status).toBe(201);
@@ -198,28 +195,25 @@ describe("reviewedFields on create and PATCH", () => {
   });
 
   it("400s a field name outside the vocabulary", async () => {
-    shaCounter += 1;
     const response = await harness.request(token, "POST", "/api/receipts", {
       ...receiptBody({ reviewedFields: ["totalCents", "somethingElse"] }),
-      image: imageFor(userId, shaCounter.toString(16).padStart(64, "0")),
+      image: imageFor(userId, nextSha256()),
     });
     expect(response.status).toBe(400);
   });
 
   it("400s an ocrSource outside the vocabulary", async () => {
-    shaCounter += 1;
     const response = await harness.request(token, "POST", "/api/receipts", {
       ...receiptBody({ ocrSource: "scanner" }),
-      image: imageFor(userId, shaCounter.toString(16).padStart(64, "0")),
+      image: imageFor(userId, nextSha256()),
     });
     expect(response.status).toBe(400);
   });
 
   it("400s more names than the vocabulary has", async () => {
-    shaCounter += 1;
     const response = await harness.request(token, "POST", "/api/receipts", {
       ...receiptBody({ reviewedFields: Array(11).fill("vendor") }),
-      image: imageFor(userId, shaCounter.toString(16).padStart(64, "0")),
+      image: imageFor(userId, nextSha256()),
     });
     expect(response.status).toBe(400);
   });
@@ -289,13 +283,12 @@ describe("what a reviewed field does to the served suggestions", () => {
 
 describe("a PDF's text layer", () => {
   it("serves the LLM's amounts when there is no heuristic to serve", async () => {
-    shaCounter += 1;
     const response = await harness.request(token, "POST", "/api/receipts", {
       ...receiptBody({
         ocrSource: "pdf-text",
         ocrRawText: "INVOICE\nSUBTOTAL 100.00\nHST 13.00\nTOTAL 113.00",
       }),
-      image: imageFor(userId, shaCounter.toString(16).padStart(64, "0")),
+      image: imageFor(userId, nextSha256()),
     });
     expect(response.status).toBe(201);
     const created = (await response.json()) as ReceiptResponse;
@@ -320,10 +313,9 @@ describe("a PDF's text layer", () => {
   });
 
   it("keeps a photographed receipt's amounts heuristic-only", async () => {
-    shaCounter += 1;
     const response = await harness.request(token, "POST", "/api/receipts", {
       ...receiptBody({ ocrSource: "vision", ocrRawText: "TOTAL 113.00" }),
-      image: imageFor(userId, shaCounter.toString(16).padStart(64, "0")),
+      image: imageFor(userId, nextSha256()),
     });
     expect(response.status).toBe(201);
     const created = (await response.json()) as ReceiptResponse;

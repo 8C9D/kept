@@ -29,7 +29,7 @@ export class ApiError extends Error {
 /**
  * 404 for "yours doesn't exist" and for "exists but is not yours" alike:
  * a 403 would confirm the resource exists, which is an information leak
- * across the isolation boundary (spec §3 constraint 4).
+ * across the isolation boundary (spec §3 constraint 3).
  */
 export function notFoundError(): ApiError {
   return new ApiError(404, "not_found", "Not found");
@@ -37,6 +37,11 @@ export function notFoundError(): ApiError {
 
 export function unauthorizedError(): ApiError {
   return new ApiError(401, "unauthorized", "A valid session token is required");
+}
+
+/** 401 for a valid session token whose user row is no longer there. */
+export function sessionUserGoneError(): ApiError {
+  return new ApiError(401, "unauthorized", "Session user no longer exists");
 }
 
 export function renderError(error: unknown, c: Context): Response {

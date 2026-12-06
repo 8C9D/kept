@@ -444,7 +444,7 @@ const PROBE_TIMEOUT_MS = 10_000;
  * ⚠ The operation is a `GetObject` on a key that cannot exist, NOT a
  * `HeadBucket`. That difference is the finding, not a preference. A boot-
  * blocking probe must use a permission the deployed credential is known to
- * have, and `docs/gates/wave-6.md:118` provisions the R2 token as scoped to
+ * have, and the first-deploy checklist provisioned the R2 token as scoped to
  * the bucket "with read and write" - it says nothing about bucket-level
  * metadata, and nothing in this project has ever issued `HeadBucket` against
  * R2 (`npm run storage:probe-keys` exercises `GetObject` and `PutObject`).
@@ -483,7 +483,8 @@ const PROBE_TIMEOUT_MS = 10_000;
  *
  * Retries are the SDK's own rather than a loop here. R2 does not autosuspend,
  * so there is no cold start to wait out the way the database probe must, and
- * beyond that Fly restarts a machine whose process exits - which is only true
+ * beyond that Docker restarts a container whose process exits (`restart:
+ * unless-stopped` in ops/prod/docker-compose.prod.yml) - which is only true
  * now that this is guaranteed to settle.
  *
  * Deliberately NOT a method on ObjectStorage: adding a `head` operation to
@@ -596,7 +597,7 @@ function isMissingBucket(error: unknown): boolean {
   return name === "NoSuchBucket" || name === "NotFound";
 }
 
-function makeClient(
+export function makeClient(
   config: S3StorageConfig,
   overrides: Pick<S3ClientConfig, "requestChecksumCalculation"> = {},
 ): S3Client {

@@ -1,5 +1,10 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createTestHarness, imageFor, receiptBody } from "../helpers/testApp.js";
+import {
+  createTestHarness,
+  imageFor,
+  nextSha256,
+  receiptBody,
+} from "../helpers/testApp.js";
 
 /**
  * GET /api/receipts/possible-duplicates - proposal #8 (2026-08-28), the
@@ -23,18 +28,14 @@ beforeEach(async () => {
   ({ token, userId } = await harness.signIn("dup-user"));
 });
 
-let shaCounter = 0;
-
 async function create(
   sessionToken: string,
   owner: string,
   fields: Record<string, unknown>,
 ): Promise<{ id: string }> {
-  shaCounter += 1;
-  const sha = shaCounter.toString(16).padStart(64, "0");
   const response = await harness.request(sessionToken, "POST", "/api/receipts", {
     ...receiptBody(fields),
-    image: imageFor(owner, sha),
+    image: imageFor(owner, nextSha256()),
   });
   expect(response.status).toBe(201);
   return (await response.json()) as { id: string };
@@ -268,7 +269,7 @@ describe("GET /api/receipts/possible-duplicates", () => {
     const response = await harness.request(token, "POST", "/api/receipts", {
       ...pendingBody,
       totalCents: 550,
-      image: imageFor(userId, (++shaCounter).toString(16).padStart(64, "0")),
+      image: imageFor(userId, nextSha256()),
     });
     expect(response.status).toBe(201);
     const pending = (await response.json()) as { id: string; status: string };

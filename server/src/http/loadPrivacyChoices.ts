@@ -5,7 +5,7 @@ import {
   privacyChoicesOf,
   type PrivacyChoices,
 } from "../domain/privacyChoices.js";
-import { ApiError } from "./errors.js";
+import { sessionUserGoneError } from "./errors.js";
 
 /**
  * The session user's privacy choices, read fresh on every request that is
@@ -30,7 +30,7 @@ export async function loadPrivacyChoices(
     .where(eq(users.id, userId));
   const row = rows[0];
   if (row === undefined) {
-    throw new ApiError(401, "unauthorized", "Session user no longer exists");
+    throw sessionUserGoneError();
   }
   return privacyChoicesOf(row);
 }

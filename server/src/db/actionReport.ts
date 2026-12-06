@@ -229,7 +229,7 @@ function padded(text: string, width: number): string {
   return text.padEnd(width);
 }
 
-/** " (too thin)" appended once a count falls under MIN_READABLE_N. */
+/** "*" appended once a count falls under MIN_READABLE_N; the legend explains it. */
 function thinFlag(n: number): string {
   return n < MIN_READABLE_N ? "*" : "";
 }

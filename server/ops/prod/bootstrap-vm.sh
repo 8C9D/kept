@@ -16,7 +16,8 @@
 # operator holds:
 #   1. `sudo cloudflared service install <tunnel token>` - the token for the
 #      tunnel `kept-api`, from the Cloudflare account.
-#   2. /etc/kept/kept.env - copy kept.env.example there, fill it, chmod 0600.
+#   2. Filling /etc/kept/kept.env - the script copies kept.env.example there
+#      (mode 0600) when the file is absent; every value in it is the operator's.
 # The API cannot boot until (2) is done: the boot probes refuse to serve
 # without a reachable database and bucket.
 set -euo pipefail

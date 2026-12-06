@@ -216,3 +216,17 @@ export function imageFor(userId: string, sha256: string) {
     sha256,
   };
 }
+
+let sha256Counter = 0;
+
+/**
+ * A sha256-shaped digest no earlier call in this test file has returned, for
+ * a test that needs each capture's image to be distinct and does not care
+ * what the bytes were. Counts up per file (vitest gives each file its own
+ * module instance), so the per-user `(user_id, sha256)` index never sees two
+ * of them collide.
+ */
+export function nextSha256(): string {
+  sha256Counter += 1;
+  return sha256Counter.toString(16).padStart(64, "0");
+}

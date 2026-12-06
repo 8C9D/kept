@@ -8,7 +8,7 @@ const UUID_PATTERN =
 /**
  * A malformed id cannot name any resource, so it gets the same 404 a
  * missing or foreign resource gets - one indistinguishable outcome for
- * "not yours to see" (spec §3 constraint 4).
+ * "not yours to see" (spec §3 constraint 3).
  */
 export function uuidParamOrNotFound(param: string): string {
   if (!UUID_PATTERN.test(param)) {

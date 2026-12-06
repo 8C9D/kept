@@ -4,6 +4,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   createTestHarness,
   imageFor,
+  nextSha256,
   receiptBody,
 } from "../helpers/testApp.js";
 
@@ -22,7 +23,6 @@ afterAll(() => harness.close());
 
 let token: string;
 let userId: string;
-let shaCounter = 0;
 
 beforeEach(async () => {
   await harness.resetDatabase();
@@ -30,10 +30,9 @@ beforeEach(async () => {
 });
 
 async function create(fields: Record<string, unknown> = {}): Promise<string> {
-  shaCounter += 1;
   const response = await harness.request(token, "POST", "/api/receipts", {
     ...receiptBody(fields),
-    image: imageFor(userId, shaCounter.toString(16).padStart(64, "0")),
+    image: imageFor(userId, nextSha256()),
   });
   expect(response.status).toBe(201);
   return ((await response.json()) as { id: string }).id;

@@ -451,6 +451,40 @@ export const listReceiptsQuerySchema = receiptFilterQuerySchema.extend({
 });
 
 /**
+ * Integer cents arriving as a string - a cursor's sort key, or a query
+ * parameter. Digits first so `Number()` cannot quietly accept "1e9", " 12" or
+ * "0x10", then the same storable-cents range every money field is held to.
+ */
+const centsStringSchema = z
+  .string()
+  .regex(/^-?\d+$/, { error: "must be an integer number of cents" })
+  .transform(Number)
+  .pipe(centsSchema);
+
+/**
+ * What a cursor's `sortKey` must look like for each sort, because the route
+ * casts it back to the sorted column's own type inside the query
+ * (`::date`, `::timestamptz`, `::integer`). Postgres is where an uncastable
+ * string would otherwise be caught, and it catches it as a failed SELECT
+ * mid-request - a 500 for what is client input. The bounds are the
+ * columns' own, reused rather than restated.
+ */
+const cursorSortKeyFormats = {
+  purchasedAt: isoDateSchema,
+  capturedAt: isoDateTimeSchema,
+  total: centsStringSchema,
+  // Not `vendorText`: this checks the key and the route then binds the string
+  // as it arrived, so a stripping schema would pass a NUL straight through to
+  // Postgres. No stored vendor can hold one, so a key that does is not a
+  // position in any list, and it is refused here like any other forged cursor.
+  vendor: z
+    .string()
+    .min(1)
+    .max(200)
+    .refine((value) => !value.includes(NUL)),
+} as const satisfies Record<z.infer<typeof listSortSchema>, z.ZodType>;
+
+/**
  * The decoded shape of a list cursor: everything needed to resume the same
  * total order after the last row of the previous page. Opaque to clients;
  * validated on the way back in because a cursor is still client input.
@@ -468,35 +502,6 @@ export const listReceiptsQuerySchema = receiptFilterQuerySchema.extend({
  * `encodeListCursor` in routes/receipts.ts. The schema takes any sub-second
  * precision, which is what keeps a millisecond cursor already in flight valid.
  */
-/**
- * What a cursor's `sortKey` must look like for each sort, because the route
- * casts it back to the sorted column's own type inside the query
- * (`::date`, `::timestamptz`, `::integer`). Postgres is where an uncastable
- * string would otherwise be caught, and it catches it as a failed SELECT
- * mid-request - a 500 for what is client input. The bounds are the
- * columns' own, reused rather than restated.
- */
-const cursorSortKeyFormats = {
-  purchasedAt: isoDateSchema,
-  capturedAt: isoDateTimeSchema,
-  // Digits first so `Number()` cannot quietly accept "1e9", " 12" or "0x10",
-  // then the same storable-cents range every money field is held to.
-  total: z
-    .string()
-    .regex(/^-?\d+$/, { error: "must be an integer number of cents" })
-    .transform(Number)
-    .pipe(centsSchema),
-  // Not `vendorText`: this checks the key and the route then binds the string
-  // as it arrived, so a stripping schema would pass a NUL straight through to
-  // Postgres. No stored vendor can hold one, so a key that does is not a
-  // position in any list, and it is refused here like any other forged cursor.
-  vendor: z
-    .string()
-    .min(1)
-    .max(200)
-    .refine((value) => !value.includes(NUL)),
-} as const satisfies Record<z.infer<typeof listSortSchema>, z.ZodType>;
-
 export const listCursorSchema = z
   .strictObject({
     sort: listSortSchema,
@@ -558,11 +563,7 @@ export const listCursorSchema = z
  */
 export const possibleDuplicatesQuerySchema = z.strictObject({
   purchasedAt: isoDateSchema,
-  totalCents: z
-    .string()
-    .regex(/^-?\d+$/, { error: "must be an integer number of cents" })
-    .transform(Number)
-    .pipe(centsSchema),
+  totalCents: centsStringSchema,
   vendor: vendorText.optional(),
   excludeId: z.uuid().optional(),
 });

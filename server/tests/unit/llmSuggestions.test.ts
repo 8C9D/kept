@@ -474,8 +474,9 @@ describe("resolveReceiptParseModel - the 2026-08-28 override", () => {
   });
 
   /**
-   * An empty or whitespace-only variable is what an unset Fly secret and a
-   * fat-fingered `RECEIPT_PARSE_MODEL=` both look like from here. Falling
+   * An empty or whitespace-only variable is what a blank
+   * `RECEIPT_PARSE_MODEL=` line in /etc/kept/kept.env and a fat-fingered
+   * `RECEIPT_PARSE_MODEL=` in a shell both look like from here. Falling
    * back beats sending an empty model id to the API and failing every
    * parse on a row that would then be retried three times and abandoned.
    */

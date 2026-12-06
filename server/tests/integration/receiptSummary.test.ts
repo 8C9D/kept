@@ -1,5 +1,10 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createTestHarness, imageFor, receiptBody } from "../helpers/testApp.js";
+import {
+  createTestHarness,
+  imageFor,
+  nextSha256,
+  receiptBody,
+} from "../helpers/testApp.js";
 
 /**
  * GET /api/receipts/summary - proposal #3 (2026-08-28): running totals for
@@ -26,18 +31,14 @@ beforeEach(async () => {
   ({ token, userId } = await harness.signIn("summary-user"));
 });
 
-let shaCounter = 0;
-
 async function create(
   sessionToken: string,
   owner: string,
   fields: Record<string, unknown>,
 ): Promise<{ id: string; status: string }> {
-  shaCounter += 1;
-  const sha = shaCounter.toString(16).padStart(64, "0");
   const response = await harness.request(sessionToken, "POST", "/api/receipts", {
     ...receiptBody(fields),
-    image: imageFor(owner, sha),
+    image: imageFor(owner, nextSha256()),
   });
   expect(response.status).toBe(201);
   return (await response.json()) as { id: string; status: string };

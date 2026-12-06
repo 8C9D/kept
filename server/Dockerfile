@@ -1,9 +1,9 @@
-# The production image for Fly.io. It runs the SAME entrypoint the same
-# way development does - `node --import tsx src/index.ts` - because a
-# compiled artifact would be a second code shape that only exists in
-# production, which is exactly the environment divergence this project
-# keeps paying for (framework §9.3 rule 5, eight instances). tsx's startup
-# cost is irrelevant to a process that runs for weeks.
+# The production image, run by ops/prod/docker-compose.prod.yml. It runs the
+# SAME entrypoint the same way development does - `node --import tsx
+# src/index.ts` - because a compiled artifact would be a second code shape
+# that only exists in production, which is exactly the environment divergence
+# this project keeps paying for (framework §9.3 rule 5, eight instances).
+# tsx's startup cost is irrelevant to a process that runs for weeks.
 FROM node:24-slim
 
 WORKDIR /app
@@ -14,10 +14,10 @@ ENV NODE_ENV=production
 
 COPY package.json package-lock.json ./
 # --omit=dev: tsx and drizzle-kit are dependencies, not devDependencies,
-# because the deployed machine genuinely runs both - tsx runs the
+# because the deployed image genuinely runs both - tsx runs the
 # TypeScript directly, and drizzle-kit must be present so
-# `fly ssh console -C "npm run db:migrate"` can run migrations deliberately
-# from inside the machine (never on boot). Everything that is only for
+# `ops/prod/deploy.sh --migrate` can run migrations deliberately in a
+# one-off container of this image (never on boot). Everything that is only for
 # development - vitest and its chain, the type packages - stays out of the
 # image (PR-13, round 4; the image shipped all of it until 2026-08-20).
 RUN npm ci --omit=dev
@@ -29,9 +29,11 @@ COPY src ./src
 EXPOSE 3000
 
 # Defence in depth, and nothing more: the process reaches no filesystem path at
-# runtime beyond reading its own source, and a Fly machine is a single-tenant
-# VM. It is here because it costs one line and because "the container runs as
-# root" is free to fix now and expensive to fix after something else goes wrong.
+# runtime beyond reading its own source, and the VM it runs on is single-tenant
+# (ops/prod/bootstrap-vm.sh sets it up for this container and cloudflared
+# alone). It is here because it costs one line and because "the container runs
+# as root" is free to fix now and expensive to fix after something else goes
+# wrong.
 #
 # node:24-slim ships this user at uid 1000. Everything above ran as root, so
 # /app and node_modules are root-owned - which is FINE and is the point of not

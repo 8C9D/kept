@@ -5,6 +5,7 @@ import type { OcrFieldSuggestions } from "../../src/domain/ocrSuggestions.js";
 import {
   createTestHarness,
   imageFor,
+  nextSha256,
   receiptBody,
 } from "../helpers/testApp.js";
 
@@ -25,7 +26,6 @@ afterAll(() => harness.close());
 
 let token: string;
 let userId: string;
-let shaCounter = 0;
 
 beforeEach(async () => {
   await harness.resetDatabase();
@@ -77,7 +77,6 @@ async function capture(
   suggestions: OcrFieldSuggestions | null,
   overrides: Record<string, unknown> = {},
 ): Promise<ReceiptResponse> {
-  shaCounter += 1;
   const response = await harness.request(token, "POST", "/api/receipts", {
     ...receiptBody({
       vendor: suggestions?.vendor ?? "Hand Typed",
@@ -87,7 +86,7 @@ async function capture(
       ...(suggestions !== null && { ocrSuggestions: suggestions }),
       ...overrides,
     }),
-    image: imageFor(userId, shaCounter.toString(16).padStart(64, "0")),
+    image: imageFor(userId, nextSha256()),
   });
   expect(response.status).toBe(201);
   return (await response.json()) as ReceiptResponse;

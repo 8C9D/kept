@@ -4,6 +4,7 @@ import { receiptFieldOptions, receipts } from "../../src/db/schema.js";
 import {
   createTestHarness,
   imageFor,
+  nextSha256,
   receiptBody,
 } from "../helpers/testApp.js";
 
@@ -39,18 +40,14 @@ beforeEach(async () => {
   ({ token, userId } = await harness.signIn("option-editing-user"));
 });
 
-let shaCounter = 0;
-
 async function capture(
   sessionToken: string,
   owner: string,
   fields: Record<string, unknown>,
 ): Promise<string> {
-  shaCounter += 1;
-  const sha = shaCounter.toString(16).padStart(64, "0");
   const response = await harness.request(sessionToken, "POST", "/api/receipts", {
     ...receiptBody(fields),
-    image: imageFor(owner, sha),
+    image: imageFor(owner, nextSha256()),
   });
   expect(response.status).toBe(201);
   return ((await response.json()) as { id: string }).id;
