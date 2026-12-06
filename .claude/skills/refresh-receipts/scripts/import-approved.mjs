@@ -118,11 +118,13 @@ async function main() {
   console.log(`Token is the configured user's. Importing up to ${Math.min(queue.length, args.limit)} of ${queue.length} approved candidate(s) into ${API_BASE}.`);
 
   let done = 0;
+  let alreadyIn = 0;
   for (const item of queue) {
     if (done >= args.limit) break;
     const file = path.join(args.workspace, item.path);
     if (await alreadyImported(file)) {
       console.log(`skip ${item.path}: its ledger already records a successful import`);
+      alreadyIn++;
       continue;
     }
     try {
@@ -150,7 +152,7 @@ async function main() {
     console.log(`ok  ${item.path}  ->  ${String(last.receiptId).slice(0, 8)}${item.asPending ? "  (pending)" : ""}`);
     await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
   }
-  console.log(`Imported ${done} receipt(s). ${queue.length - done} approved candidate(s) remain.`);
+  console.log(`Imported ${done} receipt(s); ${alreadyIn} were already in; ${queue.length - done - alreadyIn} approved candidate(s) remain.`);
 }
 
 main().catch((error) => fail(error.message ?? String(error)));
