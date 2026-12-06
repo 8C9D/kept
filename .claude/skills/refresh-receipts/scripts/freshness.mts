@@ -17,10 +17,8 @@
  * --user, or from "userId" in ~/.kept/refresh/config.json. It is never
  * guessed: with neither, the script prints per-user counts and stops.
  */
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { createRequire } from "node:module";
-import path from "node:path";
+import { DEFAULT_SCRATCH_URL, LOCAL_HOSTS, configuredUser } from "./lib.mjs";
 
 // `pg` is the server's dependency; a skill script resolves modules from its
 // own folder, so it is loaded through the server's package.
@@ -28,30 +26,9 @@ const pg: typeof import("pg") = createRequire(
   new URL("../../../../server/package.json", import.meta.url),
 )("pg");
 
-const DEFAULT_URL = "postgres://kept@localhost:5441/kept_scratch";
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
-
 function argValue(name: string): string | undefined {
   const at = process.argv.indexOf(name);
   return at === -1 ? undefined : process.argv[at + 1];
-}
-
-function configuredUser(): string | undefined {
-  const file = path.join(
-    process.env.KEPT_REFRESH_DIR ?? path.join(homedir(), ".kept", "refresh"),
-    "config.json",
-  );
-  let raw: string;
-  try {
-    raw = readFileSync(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-  const userId: unknown = JSON.parse(raw).userId;
-  if (typeof userId !== "string")
-    throw new Error(`${file} has no string "userId".`);
-  return userId;
 }
 
 const today = new Date().toISOString().slice(0, 10);
@@ -64,7 +41,7 @@ const cell = (value: string | number | null, width: number) =>
   String(value ?? "-").padEnd(width);
 
 async function main(): Promise<number> {
-  const url = process.env.KEPT_SCRATCH_URL ?? DEFAULT_URL;
+  const url = process.env.KEPT_SCRATCH_URL ?? DEFAULT_SCRATCH_URL;
   if (!LOCAL_HOSTS.has(new URL(url).hostname)) {
     console.error(
       "Refused: the freshness report reads a local restore, and this database URL is not on this machine.",

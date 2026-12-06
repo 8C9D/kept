@@ -2,9 +2,18 @@
  * What check-candidates.mts and review-page.mts share: the classes, the
  * sections a sidecar is shown in, money formatting, the workspace layout and
  * the private atomic write. One copy, so the review page groups and formats
- * exactly as review-table.md does.
+ * exactly as review-table.md does. freshness.mts shares the scratch-database
+ * address and the configured user with check-candidates.mts.
  */
-import { readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import {
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -135,6 +144,30 @@ export function errnoCode(error: unknown): string {
   const code = (error as NodeJS.ErrnoException).code;
   if (typeof code !== "string") throw error;
   return code;
+}
+
+/** The copy scratch-db.sh restores; KEPT_SCRATCH_URL overrides it. */
+export const DEFAULT_SCRATCH_URL = "postgres://kept@localhost:5441/kept_scratch";
+/** The only hosts a script here will read receipts from. */
+export const LOCAL_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+/** The `userId` in the refresh folder's config.json; undefined when there is no such file. */
+export function configuredUser(): string | undefined {
+  const file = path.join(
+    process.env.KEPT_REFRESH_DIR ?? path.join(homedir(), ".kept", "refresh"),
+    "config.json",
+  );
+  let raw: string;
+  try {
+    raw = readFileSync(file, "utf8");
+  } catch (error) {
+    if (errnoCode(error) === "ENOENT") return undefined;
+    throw error;
+  }
+  const userId: unknown = JSON.parse(raw).userId;
+  if (typeof userId !== "string")
+    throw new Error(`${file} has no string "userId".`);
+  return userId;
 }
 
 export function isDirectory(dir: string): boolean {

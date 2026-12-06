@@ -91,6 +91,7 @@ async function main() {
   if (token === undefined || token.length === 0) fail("KEPT_SESSION_TOKEN is not set.");
   const configFile = path.join(process.env.KEPT_REFRESH_DIR ?? path.join(homedir(), ".kept", "refresh"), "config.json");
   const expectedUser = JSON.parse(await readFile(configFile, "utf8")).userId;
+  if (typeof expectedUser !== "string") fail(`${configFile} has no string "userId".`);
   const me = await api("GET", "/api/me", token);
   if (me.id !== expectedUser) fail("The token belongs to a different user than the one this refresh is for. Nothing was written.");
 

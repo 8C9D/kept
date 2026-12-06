@@ -22,15 +22,17 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
 import {
   CLASSES,
+  DEFAULT_SCRATCH_URL,
+  LOCAL_HOSTS,
   SECTIONS,
   compareByDate,
   compareInSection,
   compareText,
+  configuredUser,
   displayVendor,
   errnoCode,
   findSidecars,
@@ -53,9 +55,6 @@ import {
 const pg: typeof import("pg") = createRequire(
   new URL("../../../../server/package.json", import.meta.url),
 )("pg");
-
-const DEFAULT_URL = "postgres://kept@localhost:5441/kept_scratch";
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 const USAGE = `usage: check-candidates.mts <workspace dir> [--user <id>]
        check-candidates.mts --self-test`;
@@ -990,24 +989,6 @@ function readLedgers(workspace: string, dirs: readonly string[]): LedgerEntry[] 
   return entries;
 }
 
-function configuredUser(): string | undefined {
-  const file = path.join(
-    process.env.KEPT_REFRESH_DIR ?? path.join(homedir(), ".kept", "refresh"),
-    "config.json",
-  );
-  let raw: string;
-  try {
-    raw = readFileSync(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-  const userId: unknown = JSON.parse(raw).userId;
-  if (typeof userId !== "string")
-    throw new Error(`${file} has no string "userId".`);
-  return userId;
-}
-
 // Type aliases, not interfaces: pg's row type wants an index signature.
 type ReceiptRow = {
   id: string;
@@ -1112,7 +1093,7 @@ async function main(argv: readonly string[]): Promise<number> {
     return 2;
   }
 
-  const url = process.env.KEPT_SCRATCH_URL ?? DEFAULT_URL;
+  const url = process.env.KEPT_SCRATCH_URL ?? DEFAULT_SCRATCH_URL;
   if (!LOCAL_HOSTS.has(new URL(url).hostname)) {
     console.error(
       "Refused: the check reads a local restore, and this database URL is not on this machine.",
