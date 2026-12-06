@@ -28,20 +28,13 @@
 
 import { createHash } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import path from "node:path";
+import { API_BASE, CONTENT_TYPES, configuredUser, fail, refuseOtherUser, sessionToken } from "./api.mjs";
 
-const API_BASE = process.env.KEPT_API_BASE ?? "https://api.keptapp.net";
-const CONTENT_TYPES = { ".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png" };
 const SETTABLE = new Set([
   "purchasedAt", "vendor", "subtotalCents", "hstCents", "tipCents", "otherFeesCents",
   "totalCents", "currency", "category", "paymentMethod", "notes", "status",
 ]);
-
-function fail(message) {
-  console.error(`Error: ${message}`);
-  process.exit(1);
-}
 
 async function api(method, route, token, body) {
   const response = await fetch(`${API_BASE}${route}`, {
@@ -87,13 +80,9 @@ async function main() {
     return;
   }
 
-  const token = process.env.KEPT_SESSION_TOKEN;
-  if (token === undefined || token.length === 0) fail("KEPT_SESSION_TOKEN is not set.");
-  const configFile = path.join(process.env.KEPT_REFRESH_DIR ?? path.join(homedir(), ".kept", "refresh"), "config.json");
-  const expectedUser = JSON.parse(await readFile(configFile, "utf8")).userId;
-  if (typeof expectedUser !== "string") fail(`${configFile} has no string "userId".`);
-  const me = await api("GET", "/api/me", token);
-  if (me.id !== expectedUser) fail("The token belongs to a different user than the one this refresh is for. Nothing was written.");
+  const token = sessionToken();
+  const expectedUser = await configuredUser();
+  refuseOtherUser(await api("GET", "/api/me", token), expectedUser);
 
   const before = await api("GET", `/api/receipts/${receiptId}`, token);
   const drifted = Object.keys(expect).filter((key) => before[key] !== expect[key]);

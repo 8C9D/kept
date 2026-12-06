@@ -11,10 +11,16 @@
 //
 // The session token is read from KEPT_SESSION_TOKEN and is never printed,
 // logged, or written to the ledger.
+//
+// A real import prints the receipt id, purchase date, status and paths, never
+// amounts. --dry-run prints the whole request body, amounts included, because
+// that is where rehearse.mts reads it from.
 
 import { createHash } from "node:crypto";
-import { readFile, appendFile, access } from "node:fs/promises";
+import { readFile, appendFile } from "node:fs/promises";
 import path from "node:path";
+import { API_BASE, CONTENT_TYPES, fail, sessionToken } from "./api.mjs";
+import { ledgerFor, ledgerSuccess } from "./ledger.mjs";
 
 const HELP_TEXT = `\
 import-one.mjs - import one already-extracted receipt into Kept
@@ -50,6 +56,9 @@ Behaviour:
     outcome of every run (success or failure). It never contains the token.
   - Re-running against a source file that already has a successful ledger
     line refuses to run unless --force is passed.
+  - A ledger that exists but cannot be read, or that holds a line that is
+    not a JSON object, refuses every run, --force and --dry-run included:
+    that line may be the record of an import.
 `;
 
 /** Money fields that must be integers-or-null per the project's money rule. */
@@ -75,13 +84,6 @@ const COPY_FIELDS = [
   "paymentMethod",
   "notes",
 ];
-
-const CONTENT_TYPE_BY_EXT = {
-  ".pdf": "application/pdf",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-};
 
 function parseArgs(argv) {
   const args = { file: undefined, dryRun: false, force: false, pending: false, help: false };
@@ -112,22 +114,6 @@ function parseArgs(argv) {
     }
   }
   return args;
-}
-
-/** Print an error to stderr and exit(1). Never used for control flow that
- * should continue - this always terminates the process. */
-function fail(message) {
-  console.error(`Error: ${message}`);
-  process.exit(1);
-}
-
-async function fileExists(p) {
-  try {
-    await access(p);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -168,7 +154,7 @@ function validateInput(data, sourcePath) {
  * with a clear message for anything the API cannot accept. */
 function resolveContentType(documentFile) {
   const ext = path.extname(documentFile).toLowerCase();
-  const contentType = CONTENT_TYPE_BY_EXT[ext];
+  const contentType = CONTENT_TYPES[ext];
   if (contentType === undefined) {
     fail(
       `Document "${documentFile}" has extension "${ext || "(none)"}", which the API does not accept. ` +
@@ -229,35 +215,6 @@ async function appendLedgerLine(ledgerPath, entry) {
   await appendFile(ledgerPath, line, "utf8");
 }
 
-/**
- * Reads ledger.jsonl (if present) and returns the most recent successful
- * entry for the given source file name, or undefined if none exists.
- * Malformed lines are skipped rather than crashing the whole read - an
- * operator ledger can accumulate odd lines over time and that must not
- * block every future run.
- */
-async function findExistingSuccess(ledgerPath, sourceFileName) {
-  if (!(await fileExists(ledgerPath))) {
-    return undefined;
-  }
-  const contents = await readFile(ledgerPath, "utf8");
-  let found;
-  for (const line of contents.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0) continue;
-    let entry;
-    try {
-      entry = JSON.parse(trimmed);
-    } catch {
-      continue; // Skip malformed lines rather than aborting the whole read.
-    }
-    if (entry.sourceFile === sourceFileName && entry.ok === true) {
-      found = entry;
-    }
-  }
-  return found;
-}
-
 async function main() {
   const args = parseArgs(process.argv.slice(2));
 
@@ -273,10 +230,12 @@ async function main() {
   const sourcePath = path.resolve(args.file);
   const sourceDir = path.dirname(sourcePath);
   const sourceFileName = path.basename(sourcePath);
-  const ledgerPath = path.join(sourceDir, "ledger.jsonl");
+  const ledgerPath = ledgerFor(sourcePath);
 
   // --- Idempotency check (before doing anything else) ---
-  const existing = await findExistingSuccess(ledgerPath, sourceFileName);
+  // A ledger that cannot be read is thrown as a refusal, not skipped: one of
+  // its lines may be this file's import (ledger.mjs).
+  const existing = await ledgerSuccess(sourcePath);
   if (existing !== undefined && !args.force) {
     fail(
       `"${sourceFileName}" was already imported successfully as receipt ${existing.receiptId} ` +
@@ -302,13 +261,13 @@ async function main() {
   // --- Step 2: resolve and read the document file ---
   const documentPath = path.resolve(sourceDir, data.documentFile);
   const contentType = resolveContentType(data.documentFile);
-  if (!(await fileExists(documentPath))) {
-    fail(`Document file "${documentPath}" (from documentFile) does not exist`);
-  }
   let documentBytes;
   try {
     documentBytes = await readFile(documentPath);
   } catch (error) {
+    if (error.code === "ENOENT") {
+      fail(`Document file "${documentPath}" (from documentFile) does not exist`);
+    }
     fail(`Could not read document "${documentPath}": ${error.message}`);
   }
 
@@ -338,19 +297,14 @@ async function main() {
   }
 
   // --- Real run from here: require the session token. ---
-  const token = process.env.KEPT_SESSION_TOKEN;
-  if (token === undefined || token.length === 0) {
-    fail(
-      "KEPT_SESSION_TOKEN is not set. Export it before running a real import " +
-        "(dry-run does not require it).",
-    );
-  }
-
-  const apiBase = process.env.KEPT_API_BASE ?? "https://api.keptapp.net";
+  const token = sessionToken(
+    "KEPT_SESSION_TOKEN is not set. Export it before running a real import " +
+      "(dry-run does not require it).",
+  );
 
   try {
     // --- Step 4: request a presigned upload URL ---
-    const uploadUrlResponse = await fetch(`${apiBase}/api/receipts/upload-url`, {
+    const uploadUrlResponse = await fetch(`${API_BASE}/api/receipts/upload-url`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -411,7 +365,7 @@ async function main() {
     // --- Step 6: create the receipt ---
     const image = { objectKey, sha256 };
     const createBody = buildCreateBody(data, image, capturedAtIso, args.pending);
-    const createResponse = await fetch(`${apiBase}/api/receipts`, {
+    const createResponse = await fetch(`${API_BASE}/api/receipts`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -461,13 +415,12 @@ async function main() {
     const created = await createResponse.json();
 
     // --- Step 7: confirmation ---
+    // No vendor or amount: a transcript is kept. The ledger line below holds
+    // the total and currency, beside the sidecar in the private workspace.
     console.log("Receipt created:");
     console.log(`  id:          ${created.id}`);
-    console.log(`  vendor:      ${created.vendor ?? "(none)"}`);
     console.log(`  purchasedAt: ${created.purchasedAt}`);
     console.log(`  status:      ${createBody.status}`);
-    console.log(`  totalCents:  ${created.totalCents}`);
-    console.log(`  currency:    ${created.currency}`);
 
     // --- Step 8: ledger (success) ---
     await appendLedgerLine(ledgerPath, {
@@ -538,16 +491,14 @@ async function failWithHttpError(
   const bodyText = await response.text();
   console.error(`${label} failed: HTTP ${response.status}`);
   console.error(bodyText);
-  if (sha256 !== undefined) {
-    await writeFailureLedgerLine(
-      ledgerPath,
-      sourceFileName,
-      data,
-      sha256,
-      objectKey,
-      `${label}: HTTP ${response.status}: ${bodyText}`,
-    );
-  }
+  await writeFailureLedgerLine(
+    ledgerPath,
+    sourceFileName,
+    data,
+    sha256,
+    objectKey,
+    `${label}: HTTP ${response.status}: ${bodyText}`,
+  );
   throw new LedgerRecordedError(`${label}: HTTP ${response.status}`);
 }
 

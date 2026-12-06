@@ -11,35 +11,51 @@
  * the DEPLOYED commit, or after confirming `git log <deployed>..HEAD --
  * server/src/http server/src/routes` is empty.
  *
+ * With decisions it takes the very list import-approved.mjs takes and runs the
+ * importer with the same arguments (approved.mjs): a decision marked asPending
+ * is rehearsed as pending, and what check.json classes as imported, or a
+ * ledger records, is skipped.
+ *
  * What a pass proves: every body is one the API would accept. What it does
  * not prove: that the document upload works, or that the session token is
  * valid. Those are first exercised by the real import, one receipt at a time.
+ *
+ * Exit 0: every body was accepted. 1: at least one was refused. 2: a usage
+ * error, or decisions import-approved.mjs would refuse.
  *
  * Prints paths and field names, never amounts.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { createReceiptSchema } from "../../../../server/src/http/schemas.js";
+import { approvedQueue, importOneArgs } from "./approved.mjs";
+import { ledgerSuccess } from "./ledger.mjs";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
 const MARKER = "Would POST to /api/receipts:\n";
 
-function queuedPaths(workspace: string, decisionsFile: string | undefined): string[] {
-  if (decisionsFile !== undefined) {
-    const saved = JSON.parse(readFileSync(decisionsFile, "utf8")) as {
-      decisions: { path: string; include: boolean }[];
-    };
-    return saved.decisions.filter((d) => d.include).map((d) => d.path);
-  }
+interface Queued {
+  path: string;
+  asPending: boolean;
+}
+
+/** What would be imported, and the ticked paths check.json already classes
+ * as imported. */
+async function queued(
+  workspace: string,
+  decisionsFile: string | undefined,
+): Promise<{ queue: Queued[]; imported: string[] }> {
+  if (decisionsFile !== undefined) return approvedQueue(workspace, decisionsFile);
   const queue = JSON.parse(
     readFileSync(path.join(workspace, "import-queue.json"), "utf8"),
   ) as { clean: string[]; flagged: string[] };
-  return [...queue.clean, ...queue.flagged];
+  return {
+    queue: [...queue.clean, ...queue.flagged].map((relative) => ({ path: relative, asPending: false })),
+    imported: [],
+  };
 }
 
-function main(): number {
+async function main(): Promise<number> {
   const args = process.argv.slice(2);
   const at = args.indexOf("--decisions");
   const decisionsFile = at === -1 ? undefined : args[at + 1];
@@ -51,28 +67,58 @@ function main(): number {
     return 2;
   }
 
-  const paths = queuedPaths(workspace, decisionsFile);
+  let selected: { queue: Queued[]; imported: string[] };
+  try {
+    selected = await queued(workspace, decisionsFile);
+  } catch (error) {
+    // The words import-approved.mjs would refuse these decisions with.
+    console.error(`Error: ${(error as Error).message}`);
+    return 2;
+  }
+  let skipped = 0;
+  for (const relative of selected.imported) {
+    skipped++;
+    console.log(`skip  ${relative}: check.json classes it as imported`);
+  }
+
+  let rehearsed = 0;
   let failed = 0;
   let pending = 0;
-  for (const relative of paths) {
+  for (const item of selected.queue) {
+    let recorded: unknown;
+    try {
+      recorded = await ledgerSuccess(path.join(workspace, item.path));
+    } catch (error) {
+      // A ledger that cannot be read: the import stops here. The message
+      // names the file and line, never the line.
+      rehearsed++;
+      failed++;
+      console.log(`FAIL  ${item.path}: ${(error as Error).message}`);
+      continue;
+    }
+    if (recorded !== undefined) {
+      skipped++;
+      console.log(`skip  ${item.path}: its ledger already records a successful import`);
+      continue;
+    }
+    rehearsed++;
     let output: string;
     try {
-      output = execFileSync(
-        "node",
-        [path.join(here, "import-one.mjs"), "--file", path.join(workspace, relative), "--dry-run"],
-        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-      );
+      output = execFileSync("node", [...importOneArgs(workspace, item), "--dry-run"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
     } catch (error) {
       failed++;
       // The importer's own message names the problem; it carries no amounts.
       const stderr = (error as { stderr?: string }).stderr ?? String(error);
-      console.log(`FAIL  ${relative}: importer refused: ${stderr.trim().split("\n")[0]}`);
+      console.log(`FAIL  ${item.path}: importer refused: ${stderr.trim().split("\n")[0]}`);
       continue;
     }
     const start = output.indexOf(MARKER);
     if (start === -1) {
       failed++;
-      console.log(`FAIL  ${relative}: the dry run printed no request body`);
+      console.log(`FAIL  ${item.path}: the dry run printed no request body`);
       continue;
     }
     const body = JSON.parse(output.slice(start + MARKER.length));
@@ -85,15 +131,15 @@ function main(): number {
       const where = result.error.issues
         .map((issue) => `${issue.path.join(".") || "(body)"}: ${issue.message}`)
         .join("; ");
-      console.log(`FAIL  ${relative}: ${where}`);
+      console.log(`FAIL  ${item.path}: ${where}`);
       continue;
     }
     if (body.status === "pending") pending++;
   }
   console.log(
-    `Rehearsed ${paths.length} candidate(s): ${paths.length - failed} accepted by the schema (${pending} would import as pending), ${failed} refused.`,
+    `Rehearsed ${rehearsed} candidate(s): ${rehearsed - failed} accepted by the schema (${pending} would import as pending), ${failed} refused; ${skipped} already imported, skipped.`,
   );
   return failed === 0 ? 0 : 1;
 }
 
-process.exitCode = main();
+process.exitCode = await main();
