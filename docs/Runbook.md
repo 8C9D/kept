@@ -137,13 +137,13 @@ A 502 or a Cloudflare error page means the origin is down - check the container 
 ### First deploy only: the operator checklist *(added 2026-08-15)*
 
 Three things code cannot do for itself, each with what to verify.
-The ordered account-and-secret setup is `docs/gates/wave-6.md` §3; these are the confirmations that belong to the person running it.
+The ordered account-and-secret setup was `docs/gates/wave-6.md` §3, which left the repo on 2026-09-04; these are the confirmations that belong to the person running it.
 The first deploy happened 2026-08-16, completing wave-6 §3 steps 1-13; items 1 and 3 below are done, and item 2's scheduling and restore verification are the one piece still open.
 
 **1. Confirm the R2 token can actually read from its bucket.**
 The server refuses to boot unless the storage probe passes, and the probe reads: one `GetObject` on `.startup-probe/reachability`, a key that cannot exist, with `NoSuchKey` treated as success (§0).
 No call of any kind has ever been made from this repository to R2, so the first deploy is the first time that assumption meets the real token.
-What to observe, in `fly logs`:
+What to observe, in the origin's log (`fly logs` when this ran; on the VM, the `docker compose ... logs` command in §1):
 
 - Pass: `Object storage: checking https://... for bucket "kept"` followed by the boot continuing to `Kept API listening on port 3000`. That sequence *is* the confirmation - a token that cannot read would have stopped it.
 - Fail: `Object storage did not answer at ...` with a cause naming `SignatureDoesNotMatch` or `AccessDenied`, and the machine restarting. Fix the token in Cloudflare (bucket-scoped, read and write); do not soften the probe.
@@ -224,7 +224,7 @@ Prefer `deploy.sh --migrate` - it runs on the VM, from the image being deployed,
 Run it **after** the deploy when a migration only adds things (a new nullable column, a new table, a new index), and **before** the deploy when new code cannot run without it - which `deploy.sh --migrate` does by construction.
 Wave 6 needs neither: the schema is unchanged since `0003_one-active-export-per-user`.
 
-⚠ **Not every migration is purely additive, and the rule above is a default, not a guarantee about what any given migration does.** Migration `0008_receipt-images-page-partial.sql` (2026-08-28, `docs/proposals/2026-08-28-ux-enhancements.md` proposal #6, built and applied to the local database only - not yet run against production) is the migration to have in mind before reading the two bullets above as if every migration were additive. It does not add anything: it `DROP CONSTRAINT`s the existing plain unique constraint on `receipt_images (receipt_id, page)` and recreates it as `CREATE UNIQUE INDEX … WHERE deleted_at IS NULL`, in the same transaction. Two things follow that a `new nullable column` does not carry. **First**, changing an existing constraint rather than adding one means it belongs in the **before-deploy** half of the rule above: the new route this migration exists for (`PUT /api/receipts/:id/images/:page`, replacing a page's image) would 23505 against its own just-soft-deleted predecessor on every single call under the old plain constraint - not misbehave at the edges, fail outright, the first time anyone used it. **Second**, `CREATE UNIQUE INDEX` without `CONCURRENTLY` takes an `ACCESS EXCLUSIVE` lock on `receipt_images` for the statement's duration, briefly blocking every read and write on that table - trivial at today's row count, but the kind of cost an `ADD COLUMN` (instant regardless of table size in modern Postgres) does not carry, and worth knowing about before assuming every future migration is as cheap as the last few have been.
+⚠ **Not every migration is purely additive, and the rule above is a default, not a guarantee about what any given migration does.** Migration `0008_receipt-images-page-partial.sql` (2026-08-28, `docs/proposals/2026-08-28-ux-enhancements.md` proposal #6, built and applied to the local database only - not yet run against production when this was written; applied there the same day, `docs/DECISIONS.md` 2026-08-28, and read back in production on 2026-12-06) is the migration to have in mind before reading the two bullets above as if every migration were additive. It does not add anything: it `DROP CONSTRAINT`s the existing plain unique constraint on `receipt_images (receipt_id, page)` and recreates it as `CREATE UNIQUE INDEX … WHERE deleted_at IS NULL`, in the same transaction. Two things follow that a `new nullable column` does not carry. **First**, changing an existing constraint rather than adding one means it belongs in the **before-deploy** half of the rule above: the new route this migration exists for (`PUT /api/receipts/:id/images/:page`, replacing a page's image) would 23505 against its own just-soft-deleted predecessor on every single call under the old plain constraint - not misbehave at the edges, fail outright, the first time anyone used it. **Second**, `CREATE UNIQUE INDEX` without `CONCURRENTLY` takes an `ACCESS EXCLUSIVE` lock on `receipt_images` for the statement's duration, briefly blocking every read and write on that table - trivial at today's row count, but the kind of cost an `ADD COLUMN` (instant regardless of table size in modern Postgres) does not carry, and worth knowing about before assuming every future migration is as cheap as the last few have been.
 
 ⚠ **And an additive migration can still belong before the deploy, for a reason that is not about locks.** Migration `0009_reviewed-fields-and-options.sql` (2026-09-01, built and applied to the local database only) is purely additive by the letter of the rule - one new table (`receipt_field_options`), two columns on `receipts` (`reviewed_fields`, `ocr_source`), nothing dropped and no constraint tightened, both `ADD COLUMN`s metadata-only. It still goes **first**, because it **backfills** the new table from existing receipts and the new code reads that table to serve `GET /api/receipts/options`. Deploying first would not break the API; it would make it serve **an empty vocabulary, confidently**, to two people whose pick lists had just vanished - a wrong answer rather than an error, which is worse to notice. **Read the rule as "before the deploy when the new code depends on it", not as "before the deploy only when the migration is destructive."**
 
@@ -261,7 +261,7 @@ The previous image is already on the VM, tagged by short sha, so the swap is imm
 ## 4 · Backup and restore
 
 §10B: *"An untested backup is an assumption, not a backup."*
-This procedure has been run end to end and verified - see `docs/gates/wave-6.md` §2.
+This procedure has been run end to end and verified, first on 2026-08-07; that run's record, `docs/gates/wave-6.md` §2, left the repo on 2026-09-04.
 
 **What the backup has to cover is two stores, not one.** Postgres holds the records; R2 holds the images those records point at. A restore that brings back rows whose images are gone has restored half a receipt, which is why the verification step below follows the rows out into storage.
 
@@ -343,7 +343,7 @@ It uploads every image in the manifest to the target from the local mirror, fall
 
 ### Three verified backups exist for 2026-09-01, and each one is a photograph, not a policy
 
-Both were taken by hand, both were **restored and verified** rather than merely written (§10B: an untested backup is an assumption).
+All three were taken by hand, and all three were **restored and verified** rather than merely written (§10B: an untested backup is an assumption).
 
 - **Morning**, before anything: `~/.kept/backups/kept-prod-20260901.dump`, with its images beside it — **2 users, 136 receipts, 136 images**, every image hash-checked.
 - **Afternoon**, a second dump the same day: `~/.kept/backups/kept-prod-20260901-postbackfill.dump` and `kept-backups/pg/kept-20260901-manual-164645.dump` in R2 (16:46 UTC) — **237 receipts, 237 images**.
