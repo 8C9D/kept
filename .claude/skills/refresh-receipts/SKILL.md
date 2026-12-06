@@ -101,7 +101,7 @@ Three things are not imports and are put to the owner separately, item by item: 
 Only with the owner's yes in this session, in this order:
 
 1. **Backup.** `cd server && npm run db:backup`, and name the dump.
-2. **Token.** The owner supplies their own session token; it is never read out of a browser for them. They put it where the command can read it without it appearing in the conversation, and it is removed afterwards.
+2. **Token.** The owner supplies their own session token. It is read out of a browser for them only when they say so in that session, each time it is needed; it then goes from the browser to the command through the clipboard and is never displayed. Either way it sits where the command can read it without it appearing in the conversation, and it is removed afterwards.
 3. **One first.** `node $S/import-approved.mjs <workspace> --decisions <file> --limit 1`. It asks the API whose token it is and refuses if that is not the configured user. Read the one receipt back before going on.
 4. **The rest.** The same command without `--limit`. It stops at the first failure; a rerun skips what the ledgers record.
 5. **Corrections.** `node $S/correct-one.mjs --file <correction.json>` for each one the owner approved, one at a time.

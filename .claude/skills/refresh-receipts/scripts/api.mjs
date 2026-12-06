@@ -3,8 +3,9 @@
 // What import-one.mjs, import-approved.mjs and correct-one.mjs share about
 // writing to the Kept API: the refusal that ends a run, the API base, the
 // session token, the configured user and the check that the token is that
-// user's, and the document types the API accepts. One copy, so the three
-// cannot drift on where they write or whose token they accept.
+// user's, the document types the API accepts, and reading an answer without
+// ever quoting it. One copy, so the three cannot drift on where they write or
+// whose token they accept.
 //
 // A refusal's wording stays with the script that makes it: where two of them
 // word one differently, the caller passes its own.
@@ -56,4 +57,33 @@ export function refuseOtherUser(me, expectedUser) {
   if (me.id !== expectedUser) {
     fail("The token belongs to a different user than the one this refresh is for. Nothing was written.");
   }
+}
+
+/** The JSON body of an answer. One that does not parse is thrown by route and
+ * status only: the parser's message can quote the body, and an answer's body
+ * can hold a signed URL or an amount. */
+export async function answerJson(response, label) {
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${label} answered HTTP ${response.status} with a body that is not JSON`);
+  }
+}
+
+/** What is wrong with an answer from POST /api/receipts/upload-url, or null
+ * when it holds an objectKey string and an uploadUrl that is a URL. In key
+ * names only, never a value: the URL's signature is the upload's credential,
+ * and fetch() quotes a URL it cannot parse, so that is checked here first. */
+export function uploadAnswerProblem(answer) {
+  if (typeof answer !== "object" || answer === null || Array.isArray(answer)) return "the answer is not a JSON object";
+  const wrong = [];
+  for (const key of ["objectKey", "uploadUrl"]) {
+    if (!Object.hasOwn(answer, key)) wrong.push(`${key} is missing`);
+    else if (typeof answer[key] !== "string") wrong.push(`${key} is not a string`);
+  }
+  if (typeof answer.uploadUrl === "string" && !URL.canParse(answer.uploadUrl)) wrong.push("uploadUrl is not a URL");
+  if (wrong.length === 0) return null;
+  const keys = Object.keys(answer);
+  return `${wrong.join(", ")}; the answer's keys are ${keys.length > 0 ? keys.join(", ") : "none"}`;
 }

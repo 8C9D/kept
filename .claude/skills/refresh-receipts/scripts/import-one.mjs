@@ -19,7 +19,7 @@
 import { createHash } from "node:crypto";
 import { readFile, appendFile } from "node:fs/promises";
 import path from "node:path";
-import { API_BASE, CONTENT_TYPES, fail, sessionToken } from "./api.mjs";
+import { API_BASE, CONTENT_TYPES, answerJson, fail, sessionToken, uploadAnswerProblem } from "./api.mjs";
 import { ledgerFor, ledgerSuccess } from "./ledger.mjs";
 
 const HELP_TEXT = `\
@@ -322,22 +322,22 @@ async function main() {
         sha256,
       );
     }
-    const uploadUrlBody = await uploadUrlResponse.json();
-    const objectKey = uploadUrlBody.objectKey;
-    const presignedUrl = uploadUrlBody.uploadUrl;
-    if (typeof objectKey !== "string" || typeof presignedUrl !== "string") {
+    const uploadUrlBody = await answerJson(uploadUrlResponse, "POST /api/receipts/upload-url");
+    // Described by key names only: the answer holds the signed URL.
+    const shapeProblem = uploadAnswerProblem(uploadUrlBody);
+    if (shapeProblem !== null) {
       await writeFailureLedgerLine(
         ledgerPath,
         sourceFileName,
         data,
         sha256,
         undefined,
-        "upload-url response did not contain the expected objectKey/uploadUrl strings",
+        `upload-url response had an unexpected shape: ${shapeProblem}`,
       );
-      fail(
-        `Unexpected response shape from POST /api/receipts/upload-url: ${JSON.stringify(uploadUrlBody)}`,
-      );
+      fail(`Unexpected response shape from POST /api/receipts/upload-url: ${shapeProblem}`);
     }
+    const objectKey = uploadUrlBody.objectKey;
+    const presignedUrl = uploadUrlBody.uploadUrl;
     console.log(`Object key: ${objectKey}`);
     console.log(`Presigned upload URL: ${redactPresignedUrl(presignedUrl)}`);
 
@@ -412,7 +412,7 @@ async function main() {
       process.exit(1);
     }
 
-    const created = await createResponse.json();
+    const created = await answerJson(createResponse, "POST /api/receipts");
 
     // --- Step 7: confirmation ---
     // No vendor or amount: a transcript is kept. The ledger line below holds

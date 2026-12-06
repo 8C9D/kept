@@ -29,7 +29,9 @@
 import { createHash } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
 import path from "node:path";
-import { API_BASE, CONTENT_TYPES, configuredUser, fail, refuseOtherUser, sessionToken } from "./api.mjs";
+import {
+  API_BASE, CONTENT_TYPES, answerJson, configuredUser, fail, refuseOtherUser, sessionToken, uploadAnswerProblem,
+} from "./api.mjs";
 
 const SETTABLE = new Set([
   "purchasedAt", "vendor", "subtotalCents", "hstCents", "tipCents", "otherFeesCents",
@@ -45,8 +47,9 @@ async function api(method, route, token, body) {
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!response.ok) fail(`${method} ${route.replace(/[0-9a-f-]{36}/, ":id")} answered HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
-  return response.json();
+  const label = `${method} ${route.replace(/[0-9a-f-]{36}/, ":id")}`;
+  if (!response.ok) fail(`${label} answered HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
+  return answerJson(response, label);
 }
 
 async function main() {
@@ -92,6 +95,8 @@ async function main() {
 
   if (document) {
     const issued = await api("POST", "/api/receipts/upload-url", token, { contentType: document.contentType });
+    const shapeProblem = uploadAnswerProblem(issued);
+    if (shapeProblem !== null) fail(`POST /api/receipts/upload-url answered an unexpected shape: ${shapeProblem}. The receipt's fields were not changed.`);
     const put = await fetch(issued.uploadUrl, { method: "PUT", headers: { "Content-Type": document.contentType }, body: document.bytes });
     if (!put.ok) fail(`The document upload answered HTTP ${put.status}. The receipt's fields were not changed.`);
     await api("POST", `/api/receipts/${receiptId}/images`, token, { objectKey: issued.objectKey, sha256: document.sha256 });

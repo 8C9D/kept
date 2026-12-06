@@ -19,12 +19,11 @@
 // ids, never amounts, and never the token.
 
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { API_BASE, configuredUser, fail, refuseOtherUser, sessionToken } from "./api.mjs";
+import { API_BASE, answerJson, configuredUser, fail, refuseOtherUser, sessionToken } from "./api.mjs";
 import { approvedQueue, importOneArgs } from "./approved.mjs";
-import { ledgerFor, ledgerSuccess } from "./ledger.mjs";
+import { LedgerUnreadable, lastLedgerEntry, ledgerSuccess } from "./ledger.mjs";
 
 const run = promisify(execFile);
 // A pause between receipts: each one is three requests, and the rate limiter
@@ -58,7 +57,7 @@ async function main() {
 
   const me = await fetch(`${API_BASE}/api/me`, { headers: { Authorization: `Bearer ${token}` } });
   if (!me.ok) fail(`GET /api/me answered HTTP ${me.status}. The token is missing, expired or not for ${API_BASE}.`);
-  refuseOtherUser(await me.json(), expectedUser);
+  refuseOtherUser(await answerJson(me, "GET /api/me"), expectedUser);
   console.log(`Token is the configured user's. Importing up to ${Math.min(queue.length, args.limit)} of ${queue.length} approved candidate(s) into ${API_BASE}.`);
 
   let done = 0;
@@ -79,15 +78,27 @@ async function main() {
         maxBuffer: 1024 * 1024,
       });
     } catch (error) {
-      // The importer has already written a failure line to the ledger.
+      // import-one writes a failure line to the ledger only once it has begun
+      // the upload; a refusal before that (a bad sidecar or document, a damaged
+      // ledger, no token) writes nothing. Nothing here relies on either: its
+      // stderr says what went wrong, and a rerun skips only successes.
       const reason = String(error.stderr ?? error.message).trim().split("\n").slice(0, 3).join(" | ");
       console.error(`FAILED ${item.path}: ${reason}`);
       console.error(`Stopped after ${done} import(s). Fix the cause, then run again: imported candidates are skipped.`);
       process.exit(1);
     }
-    const ledger = (await readFile(ledgerFor(file), "utf8")).trim().split("\n");
-    const last = JSON.parse(ledger[ledger.length - 1]);
-    if (last.ok !== true || last.sourceFile !== path.basename(file)) {
+    // A damaged line here most likely is the import just made, so the refusal
+    // says so rather than telling the operator to fix the ledger and rerun.
+    let last;
+    try {
+      last = await lastLedgerEntry(file);
+    } catch (error) {
+      if (!(error instanceof LedgerUnreadable)) throw error;
+      fail(
+        `${item.path}: the importer exited cleanly but ${error.where}. Stop and look: it has probably just been imported, and a ledger without that record would import it again.`,
+      );
+    }
+    if (last?.ok !== true || last.sourceFile !== path.basename(file)) {
       fail(`${item.path}: the importer exited cleanly but the ledger's last line is not its success. Stop and look.`);
     }
     done++;
