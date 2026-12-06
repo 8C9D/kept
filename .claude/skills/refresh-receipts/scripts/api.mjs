@@ -71,6 +71,14 @@ export async function answerJson(response, label) {
   }
 }
 
+/** The error code in a storage service's XML error body (`<Code>...</Code>`).
+ * Only the code is ever reported, never the body: S3's SignatureDoesNotMatch
+ * body repeats the request's signature and its string to sign. */
+export function storageErrorCode(bodyText) {
+  const match = /<Code>([A-Za-z0-9]+)<\/Code>/.exec(bodyText);
+  return match === null ? "storage error with no code in its body" : `storage error ${match[1]}`;
+}
+
 /** What is wrong with an answer from POST /api/receipts/upload-url, or null
  * when it holds an objectKey string and an uploadUrl that is a URL. In key
  * names only, never a value: the URL's signature is the upload's credential,

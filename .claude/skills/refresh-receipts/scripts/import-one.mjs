@@ -19,7 +19,9 @@
 import { createHash } from "node:crypto";
 import { readFile, appendFile } from "node:fs/promises";
 import path from "node:path";
-import { API_BASE, CONTENT_TYPES, answerJson, fail, sessionToken, uploadAnswerProblem } from "./api.mjs";
+import {
+  API_BASE, CONTENT_TYPES, answerJson, fail, sessionToken, storageErrorCode, uploadAnswerProblem,
+} from "./api.mjs";
 import { ledgerFor, ledgerSuccess } from "./ledger.mjs";
 
 const HELP_TEXT = `\
@@ -359,6 +361,7 @@ async function main() {
         data,
         sha256,
         objectKey,
+        storageErrorCode,
       );
     }
 
@@ -487,8 +490,12 @@ async function failWithHttpError(
   data,
   sha256,
   objectKey,
+  // What of the body is reported. The API's error bodies are a code and a
+  // message with no values in them, so they go in whole; the storage
+  // service's is cut down to its error code (storageErrorCode).
+  describeBody = (text) => text,
 ) {
-  const bodyText = await response.text();
+  const bodyText = describeBody(await response.text());
   console.error(`${label} failed: HTTP ${response.status}`);
   console.error(bodyText);
   await writeFailureLedgerLine(
