@@ -6,7 +6,7 @@
 // NOT part of the shipped app and does not touch app/server source.
 //
 // Usage:
-//   node import-one.mjs --file <path/to/NNN-vendor-date.json> [--dry-run] [--force]
+//   node import-one.mjs --file <path/to/NNN-vendor-date.json> [--dry-run] [--force] [--pending]
 //   node import-one.mjs --help
 //
 // The session token is read from KEPT_SESSION_TOKEN and is never printed,
@@ -20,7 +20,7 @@ const HELP_TEXT = `\
 import-one.mjs - import one already-extracted receipt into Kept
 
 Usage:
-  node import-one.mjs --file <path/to/NNN-vendor-date.json> [--dry-run] [--force]
+  node import-one.mjs --file <path/to/NNN-vendor-date.json> [--dry-run] [--force] [--pending]
   node import-one.mjs --help
 
 Options:
@@ -30,6 +30,9 @@ Options:
                    require KEPT_SESSION_TOKEN.
   --force         Re-import even if the ledger already shows this source
                    file was imported successfully.
+  --pending       Import as pending even when the sidecar has a total, so
+                   the owner confirms it in the app. Pending never reaches
+                   an export.
   --help          Show this message and exit.
 
 Environment:
@@ -81,7 +84,7 @@ const CONTENT_TYPE_BY_EXT = {
 };
 
 function parseArgs(argv) {
-  const args = { file: undefined, dryRun: false, force: false, help: false };
+  const args = { file: undefined, dryRun: false, force: false, pending: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     switch (arg) {
@@ -94,6 +97,9 @@ function parseArgs(argv) {
         break;
       case "--force":
         args.force = true;
+        break;
+      case "--pending":
+        args.pending = true;
         break;
       case "--file":
         args.file = argv[++i];
@@ -177,7 +183,7 @@ function resolveContentType(documentFile) {
  * nullable field means null; an explicit null is not what this route
  * expects for optional fields, and omitting also keeps the body itself
  * smaller and more legible). */
-function buildCreateBody(data, image, capturedAtIso) {
+function buildCreateBody(data, image, capturedAtIso, forcePending = false) {
   const body = {
     purchasedAt: data.purchasedAt,
     capturedAt: capturedAtIso,
@@ -194,7 +200,9 @@ function buildCreateBody(data, image, capturedAtIso) {
   // null/absent must go in as pending rather than confirmed; totalCents is
   // already omitted for it by the COPY_FIELDS loop above.
   const hasTotal = data.totalCents !== null && data.totalCents !== undefined;
-  body.status = hasTotal ? "confirmed" : "pending";
+  // --pending leaves a receipt that has a total for the owner to confirm in
+  // the app: nobody has vouched for its values yet.
+  body.status = hasTotal && !forcePending ? "confirmed" : "pending";
   body.image = image;
   // CRITICAL: never set ocrRawText or ocrSuggestions here. Those columns
   // are an immutable record of what a parser suggested at camera capture
@@ -317,7 +325,7 @@ async function main() {
       objectKey: "<not requested - dry run>",
       sha256,
     };
-    const body = buildCreateBody(data, placeholderImage, capturedAtIso);
+    const body = buildCreateBody(data, placeholderImage, capturedAtIso, args.pending);
     console.log("--- DRY RUN: no network calls were made ---");
     console.log(`Document: ${documentPath}`);
     console.log(`Content-Type: ${contentType}`);
@@ -402,7 +410,7 @@ async function main() {
 
     // --- Step 6: create the receipt ---
     const image = { objectKey, sha256 };
-    const createBody = buildCreateBody(data, image, capturedAtIso);
+    const createBody = buildCreateBody(data, image, capturedAtIso, args.pending);
     const createResponse = await fetch(`${apiBase}/api/receipts`, {
       method: "POST",
       headers: {

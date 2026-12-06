@@ -92,7 +92,9 @@ Apply the notes to the sidecars, run the check and the page again if anything ch
 
 It builds each request with the importer's dry run and validates it against the server's own `createReceiptSchema`. Run it against the **deployed** commit's schema: the schema is strict, and a key the running build does not know rejects the write.
 
-Three things are not imports and are put to the owner separately, item by item: filling a pending receipt's total from a `held-pending` candidate, correcting a receipt Kept already holds, and removing duplicates found in Kept. Those are changes to confirmed data and follow the owner's rules for data corrections.
+If the owner leaves the choice to you instead of ticking rows, do not confirm on a single read. Write the decisions file yourself from evidence: a candidate is confirmed only when a second independent source agrees with its reader on total and currency (another extractor's reading of the same file, a second reader who was not shown the first reading, or a card or bank statement line of that amount within a few days). Anything with one read, a doubtful flag, or no proof the money was taken goes in with `"asPending": true`, so it waits in the app's confirm queue, or stays out with the reason noted. Say which rule put each candidate where.
+
+Three things are not imports and are put to the owner separately, item by item: filling a pending receipt's total from a `held-pending` candidate, correcting a receipt Kept already holds, and removing duplicates found in Kept. Those change data a person may have confirmed. Write one correction file per item and apply each approved one with `correct-one.mjs`, which refuses unless the receipt still holds the values the correction was written against, and reads it back afterwards.
 
 ## 8. Import
 
@@ -102,6 +104,7 @@ Only with the owner's yes in this session, in this order:
 2. **Token.** The owner supplies their own session token; it is never read out of a browser for them. They put it where the command can read it without it appearing in the conversation, and it is removed afterwards.
 3. **One first.** `node $S/import-approved.mjs <workspace> --decisions <file> --limit 1`. It asks the API whose token it is and refuses if that is not the configured user. Read the one receipt back before going on.
 4. **The rest.** The same command without `--limit`. It stops at the first failure; a rerun skips what the ledgers record.
+5. **Corrections.** `node $S/correct-one.mjs --file <correction.json>` for each one the owner approved, one at a time.
 
 `ocrRawText` and `ocrSuggestions` are never sent: those columns record what a parser suggested at a camera capture, and these were never captured.
 

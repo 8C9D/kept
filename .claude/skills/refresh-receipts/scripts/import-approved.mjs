@@ -105,7 +105,7 @@ async function main() {
       fail(`${decision.path} is ticked but its class is "${checked.class}" with ${checked.problems.length} problem(s). Untick it or fix it.`);
     }
     const sidecar = await readJson(path.join(args.workspace, decision.path));
-    queue.push({ path: decision.path, purchasedAt: sidecar.purchasedAt });
+    queue.push({ path: decision.path, purchasedAt: sidecar.purchasedAt, asPending: decision.asPending === true });
   }
   queue.sort((a, b) => (a.purchasedAt < b.purchasedAt ? -1 : a.purchasedAt > b.purchasedAt ? 1 : a.path < b.path ? -1 : 1));
 
@@ -126,7 +126,11 @@ async function main() {
       continue;
     }
     try {
-      await run("node", [path.join(here, "import-one.mjs"), "--file", file], {
+      const importerArgs = [path.join(here, "import-one.mjs"), "--file", file];
+      // A decision marked asPending goes in unconfirmed, for the owner to
+      // confirm in the app.
+      if (item.asPending) importerArgs.push("--pending");
+      await run("node", importerArgs, {
         env: process.env,
         maxBuffer: 1024 * 1024,
       });
@@ -143,7 +147,7 @@ async function main() {
       fail(`${item.path}: the importer exited cleanly but the ledger's last line is not its success. Stop and look.`);
     }
     done++;
-    console.log(`ok  ${item.path}  ->  ${String(last.receiptId).slice(0, 8)}`);
+    console.log(`ok  ${item.path}  ->  ${String(last.receiptId).slice(0, 8)}${item.asPending ? "  (pending)" : ""}`);
     await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
   }
   console.log(`Imported ${done} receipt(s). ${queue.length - done} approved candidate(s) remain.`);
