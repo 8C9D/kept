@@ -40,11 +40,16 @@ const KEEP_ALIVE_PORT = 3105;
 /**
  * The drain cap in src/index.ts. Duplicated as a literal rather than imported
  * deliberately: importing it would make the test agree with whatever the
- * constant becomes, including a value larger than the platform's 5 s
- * kill_timeout, which is the one thing the cap must never be.
+ * constant becomes, including a value larger than the time the platform
+ * allows before SIGKILL, which is the one thing the cap must never be.
+ *
+ * That allowance is Docker's `stop_grace_period`, 10 s in
+ * ops/prod/docker-compose.prod.yml. The bound asserted here stays at the 5 s
+ * Fly's kill_timeout gave until 2026-10-02: the stricter of the two, so a
+ * drain that fits it fits both.
  */
 const EXPECTED_DRAIN_CAP_MS = 3_000;
-const FLY_KILL_TIMEOUT_MS = 5_000;
+const KILL_DEADLINE_MS = 5_000;
 
 const running: RunningEntrypoint[] = [];
 const sockets: Socket[] = [];
@@ -174,7 +179,7 @@ describe("the entrypoint's shutdown drain", () => {
     expect(elapsed).toBeGreaterThan(EXPECTED_DRAIN_CAP_MS * 0.75);
     // ...and it stopped waiting inside the budget the platform allows, which is
     // the property that makes the cap worth having.
-    expect(elapsed).toBeLessThan(FLY_KILL_TIMEOUT_MS);
+    expect(elapsed).toBeLessThan(KILL_DEADLINE_MS);
     expect(server.output()).toContain(
       `In-flight requests did not finish within ${EXPECTED_DRAIN_CAP_MS}ms`,
     );
@@ -196,9 +201,9 @@ describe("the entrypoint's shutdown drain", () => {
     //
     // It is kept because the property is still load-bearing and is now owned by
     // node rather than by us: if an upgrade goes back to waiting out
-    // keepAliveTimeout (5 s by default, past both the cap and the platform's
-    // kill_timeout), this is the case that says so, and the elapsed-time bound
-    // below is what catches it.
+    // keepAliveTimeout (5 s by default, past the cap and at the 5 s deadline
+    // this file holds the drain to), this is the case that says so, and the
+    // elapsed-time bound below is what catches it.
     const server = await startEntrypoint(KEEP_ALIVE_PORT);
     const socket = connect(KEEP_ALIVE_PORT, "127.0.0.1");
     sockets.push(socket);
