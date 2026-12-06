@@ -140,9 +140,10 @@ enum ReceiptDateParser {
     }
 
     /// The first valid date in one line - the pre-2026-09-01 entry point,
-    /// kept for callers (and tests) that ask a single line what it says.
-    /// The receipt-wide question is `bestDate(inLines:capturedAt:)` below,
-    /// which is what the parser uses.
+    /// now used by tests only (ReceiptParserTests), which ask a single line
+    /// what it says; no app code calls it. The receipt-wide question is
+    /// `bestDate(inLines:capturedAt:)` below, which is what the parser
+    /// uses.
     static func firstDate(in text: String) -> String? {
         readings(in: text).first?.iso
     }

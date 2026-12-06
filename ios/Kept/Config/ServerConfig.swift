@@ -105,10 +105,6 @@ final class ServerConfig: ObservableObject {
         }
     }
 
-    var defaultBaseURL: URL {
-        environment.baseURL
-    }
-
     var isOverridden: Bool {
         baseURL != environment.baseURL
     }

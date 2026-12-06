@@ -1,7 +1,8 @@
 import Foundation
 
-/// Export-period presets for the iOS export screen (proposal #10,
-/// docs/proposals/2026-08-28-ux-enhancements.md, approved 2026-08-28):
+/// Export-period presets for the iOS export screen (proposal #10, approved
+/// 2026-08-28; the proposal document was removed from the repo on
+/// 2026-09-04):
 /// "Last fiscal year", "This fiscal year to date", and the four quarters of
 /// the current fiscal year, all driven by the user's own
 /// `fiscalYearEndMonth`/`fiscalYearEndDay` (GET /api/me, §5.1) rather than

@@ -470,10 +470,9 @@ struct HomeView: View {
             // (which clears `pendingUndo` before this task next runs),
             // cancels the sleep rather than dismissing a DIFFERENT undo's
             // toast early. This is the one timeout on the one toast this
-            // proposal builds - see HomeView's own delete/undo design note
-            // in the task report for why a second, independent recovery
-            // path (a "recently deleted" screen) is out of this
-            // proposal's stated scope.
+            // proposal builds; a second, independent recovery path (a
+            // "recently deleted" screen) is out of this proposal's stated
+            // scope.
             .task(id: model.pendingUndo) {
                 guard model.pendingUndo != nil else { return }
                 do {

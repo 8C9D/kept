@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// Adding a page and replacing a page's image (proposal #6, 2026-08-28):
@@ -165,7 +164,7 @@ final class ReceiptImageUploadModel: ObservableObject {
     private func uploadOnePage(_ data: Data) async throws {
         let target = try await api.uploadTarget(contentType: .jpeg)
         try await api.uploadImage(to: target, data: data, contentType: .jpeg)
-        try await recordOnTheReceipt(objectKey: target.objectKey, sha256: Self.sha256Hex(data))
+        try await recordOnTheReceipt(objectKey: target.objectKey, sha256: data.sha256Hex)
     }
 
     /// The final step, and the only one whose failure can be a lie: the
@@ -216,11 +215,5 @@ final class ReceiptImageUploadModel: ObservableObject {
         let pageNumber = completedCount + 1
         let done = completedCount > 0 ? " The first \(completedCount) added." : ""
         return "Page \(pageNumber) could not be added: \(error.localizedDescription)\(done)"
-    }
-
-    private static func sha256Hex(_ data: Data) -> String {
-        SHA256.hash(data: data)
-            .map { String(format: "%02x", $0) }
-            .joined()
     }
 }

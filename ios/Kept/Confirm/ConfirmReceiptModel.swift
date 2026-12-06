@@ -41,7 +41,7 @@ struct ConfirmSuggestionSet {
     /// and a suggestion that reaches the form is one this client is
     /// answerable for.
     init(merged: MergedSuggestions) {
-        let served = Self.withhold(
+        let served = ReceiptArithmetic.validateSuggestedAmounts(
             subtotalCents: merged.subtotalCents.value,
             hstCents: merged.hstCents.value,
             tipCents: merged.tipCents.value,
@@ -74,7 +74,7 @@ struct ConfirmSuggestionSet {
     /// column can hold never reaches the form as a chip or a prefill.
     init(parse unbounded: ReceiptSuggestions) {
         let parse = unbounded.withinServerBounds
-        let withheld = Self.withhold(
+        let withheld = ReceiptArithmetic.validateSuggestedAmounts(
             subtotalCents: parse.subtotalCents,
             hstCents: parse.hstCents,
             tipCents: parse.tipCents,
@@ -95,22 +95,6 @@ struct ConfirmSuggestionSet {
         // The on-device parse alone has no LLM counterpart to disagree
         // with - only the server merge can raise this flag.
         hstDisagreement = false
-    }
-
-    private static func withhold(
-        subtotalCents: Int?,
-        hstCents: Int?,
-        tipCents: Int?,
-        otherFeesCents: Int?,
-        totalCents: Int?
-    ) -> Set<WithheldAmountField> {
-        ReceiptArithmetic.validateSuggestedAmounts(
-            subtotalCents: subtotalCents,
-            hstCents: hstCents,
-            tipCents: tipCents,
-            otherFeesCents: otherFeesCents,
-            totalCents: totalCents
-        )
     }
 }
 
@@ -226,13 +210,15 @@ final class ConfirmReceiptModel: ObservableObject, Identifiable {
         /// The suggestion this field carries, if any. Focusing a field is
         /// looking at it, which marks it reviewed permanently (§10A.1).
         /// `otherFees`, `category` and `paymentMethod` map to their own
-        /// SuggestedField cases too (2026-08-28): none of the three ever
-        /// starts unreviewed from a parser, but each can gain the marking
-        /// later - `otherFees` from a proposal #1 derived fill, the other
-        /// two from a proposal #2 vendor default - and this is the same
-        /// focus-clears-it wiring every other suggested field already
-        /// gets, not a new mechanism. `notes` remains the one field with
-        /// no suggestion of any kind.
+        /// SuggestedField cases too (2026-08-28): each can gain the marking
+        /// after construction - `otherFees` from a proposal #1 derived
+        /// fill, the other two from a proposal #2 vendor default - and this
+        /// is the same focus-clears-it wiring every other suggested field
+        /// already gets, not a new mechanism. Since 2026-09-01 `otherFees`
+        /// and `paymentMethod` can also start unreviewed from the parser
+        /// (see SuggestedField); `category` is the only one of the three
+        /// that never does. `notes` remains the one field with no
+        /// suggestion of any kind.
         var suggestion: SuggestedField? {
             switch self {
             case .total: return .total

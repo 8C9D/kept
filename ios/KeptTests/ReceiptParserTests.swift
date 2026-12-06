@@ -202,9 +202,7 @@ final class ReceiptParserTests: XCTestCase {
         // The ranking rule in isolation, on already-clean rows: a tax
         // block printing "GST: $0.00" above "HST: $2.05" must not put the
         // GST zero into the HST field (the old lumped HST|GST|TAX first
-        // match did). The real-geometry version of this receipt lives in
-        // testRealSkewedReceiptPairsTheTaxBlockCorrectly, which also
-        // exercises the assembly that feeds this rule.
+        // match did).
         let suggestions = parse([
             line("Subtotal $15.79", y: 0.60),
             line("GST: $0.00", y: 0.64),

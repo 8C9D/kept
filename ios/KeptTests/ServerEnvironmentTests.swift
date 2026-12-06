@@ -13,7 +13,7 @@ import XCTest
 /// against whatever this build is, because the test build is always the
 /// Debug one - production behaviour is unreachable otherwise. Which
 /// environment a build actually gets is a compile-time fact, covered by
-/// `ServerConfigurationSourceTests`.
+/// `ShippedConfigurationTests.testThisDebugBuildResolvesToDevelopment`.
 final class ServerEnvironmentTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName: String!

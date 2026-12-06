@@ -36,14 +36,6 @@ protocol OutboxStore: Sendable {
     func removeUnreadable(ownedBy userId: UUID) async throws -> Int
 }
 
-extension OutboxStore {
-    /// The pre-2026-09-01 shape, kept so every single-page call site and
-    /// test reads as short as it did.
-    func add(_ item: OutboxItem, imageData: Data) async throws {
-        try await add(item, imageData: imageData, additionalPages: [])
-    }
-}
-
 struct OutboxLoadResult: Sendable {
     var items: [OutboxItem]
     /// Records on disk that could not be read back into the queue: an

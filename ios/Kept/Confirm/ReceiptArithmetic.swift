@@ -17,11 +17,10 @@ struct DerivedAmount: Equatable {
     let cents: Int
 }
 
-/// Proposal #1 (2026-08-28, `docs/proposals/2026-08-28-ux-enhancements.md`,
-/// approved) - the confirm screen's LIVE mirror of the server's
-/// `deriveMissingAmount` (server/src/domain/arithmetic.ts). Root
-/// `CLAUDE.md`'s one standing exception to "no domain logic on the client"
-/// is exactly the confirm screen's live arithmetic warning, which has to
+/// Proposal #1 (2026-08-28, approved) - the confirm screen's LIVE mirror
+/// of the server's `deriveMissingAmount` (server/src/domain/arithmetic.ts).
+/// Root `CLAUDE.md`'s one standing exception to "no domain logic on the
+/// client" is exactly the confirm screen's live arithmetic warning, which has to
 /// run on every keystroke because a network round trip per digit typed
 /// would defeat the point of an inline check; this is that same exception
 /// extended to a second computation over the identical five fields, not a

@@ -110,7 +110,10 @@ struct ReceiptQuery: Equatable {
 
     /// A range whose start is after its end. The server answers it
     /// honestly with nothing, which on screen is indistinguishable from
-    /// "you have no receipts in April" - so the screen says which.
+    /// "you have no receipts in April". Used by tests only
+    /// (ReceiptQueryTests): no screen reads it. The warning the person
+    /// actually sees comes from DateRangeFilterSheet's own `isImpossible`,
+    /// which checks the picker dates before they are applied to a query.
     var hasImpossibleDateRange: Bool {
         guard let from, let to else { return false }
         // Both are yyyy-mm-dd, so lexical order is calendar order.

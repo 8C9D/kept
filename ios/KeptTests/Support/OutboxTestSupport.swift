@@ -122,6 +122,46 @@ final class InMemoryOutboxStore: OutboxStore {
     }
 }
 
+/// Test conveniences, not app API: the pre-2026-09-01 single-photo shapes
+/// of `enqueue`, so the tests holding one photographed page with nothing
+/// half-typed stay as short as they were. No app call site uses them -
+/// every app caller passes an `OutboxDocument` - which is why they live in
+/// the test target rather than beside the protocol in OutboxController.swift.
+extension OutboxEnqueuing {
+    func enqueue(
+        imageData: Data,
+        parsed: ParsedReceipt,
+        confirmation: ConfirmedReceiptFields?
+    ) async throws {
+        try await enqueue(imageData: imageData, parsed: parsed, confirmation: confirmation, partial: nil)
+    }
+
+    func enqueue(
+        imageData: Data,
+        parsed: ParsedReceipt,
+        confirmation: ConfirmedReceiptFields?,
+        partial: PendingReceiptFields?
+    ) async throws {
+        try await enqueue(
+            document: .photo(imageData),
+            parsed: parsed,
+            confirmation: confirmation,
+            partial: partial
+        )
+    }
+}
+
+/// A test convenience, not app API: the pre-2026-09-01 single-page shape
+/// of `add`, so every single-page store test reads as short as it did. The
+/// app's only `add` call (OutboxController's enqueue) always passes
+/// `additionalPages`, so this lives in the test target rather than beside
+/// the protocol in OutboxStore.swift.
+extension OutboxStore {
+    func add(_ item: OutboxItem, imageData: Data) async throws {
+        try await add(item, imageData: imageData, additionalPages: [])
+    }
+}
+
 /// Records the handler and lets tests fire "connectivity is back" on cue.
 final class StubConnectivityMonitor: ConnectivityMonitor, @unchecked Sendable {
     // @unchecked: start() is called once from the main actor (controller

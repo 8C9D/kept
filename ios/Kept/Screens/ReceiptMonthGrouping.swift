@@ -1,7 +1,7 @@
 import Foundation
 
-/// Sticky month section headers for the Home list (proposal #9,
-/// docs/proposals/2026-08-28-ux-enhancements.md #9, approved 2026-08-28).
+/// Sticky month section headers for the Home list (proposal #9, approved
+/// 2026-08-28).
 /// A pure rendering pass over rows the server already ordered and paged -
 /// NEVER a re-sort. Spec §4.1 (no domain logic client-side) applies here in
 /// its rendering form: `ReceiptListModel`'s keyset cursor encodes the

@@ -12,9 +12,9 @@ extension View {
     /// wave's highest finding).
     ///
     /// It is one modifier rather than two lines repeated because there are
-    /// now two such pickers - the confirm form's date and the list's date
-    /// range - and a pin that holds on one screen and not the other would
-    /// be the same defect, found twice.
+    /// now three such pickers - the confirm form's date, the list's date
+    /// range, and the export screen's custom range - and a pin that holds on
+    /// one screen and not another would be the same defect, found again.
     func receiptDatePickerPin() -> some View {
         environment(\.calendar, ReceiptFormat.utcCalendar)
             .environment(\.timeZone, ReceiptFormat.utcTimeZone)

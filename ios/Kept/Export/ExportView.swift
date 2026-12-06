@@ -13,9 +13,10 @@ import UIKit
 /// than ignore it: `ExportViewModel.downloadZip()` streams the finished
 /// zip to a temporary file through a `URLSession` download task and never
 /// holds it in memory, which is the specific failure §4.1a was worried
-/// about. §7.1's screen count will be amended by a separate documentation
-/// pass (this file does not touch docs/) - **this comment is the marker
-/// until it is, so a future reader does not "fix" this back to web-only.**
+/// about. §7.1 has since been amended to match: item 6, "Export
+/// (2026-08-28)", in `docs/Kept-Build-Spec.md` lists this screen and
+/// records the reversal and its reasoning - **so a future reader should not
+/// "fix" this back to web-only.**
 ///
 /// Beyond that: this screen computes nothing (spec §4.1). It asks the
 /// server for a period, polls the job the server runs, and hands the
@@ -359,9 +360,8 @@ struct ExportView: View {
     }
 }
 
-/// Proposal #10 (approved, docs/proposals/2026-08-28-ux-enhancements.md
-/// #10): the six presets over the two pre-existing starters (fiscal year
-/// number, explicit range). Mirrors `web/src/views/ExportView.tsx`'s
+/// Proposal #10 (approved 2026-08-28): the six presets over the two
+/// pre-existing starters (fiscal year number, explicit range). Mirrors `web/src/views/ExportView.tsx`'s
 /// identical `PeriodPreset` one for one, including the label text, so the
 /// two clients cannot drift on what "Q1" or "this fiscal year to date"
 /// means.

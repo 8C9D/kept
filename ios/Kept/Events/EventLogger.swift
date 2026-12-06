@@ -24,7 +24,8 @@ import Foundation
 ///    type, PendingEvent, or PostEventsRequest has a slot a typed-in value
 ///    could occupy (EventVocabulary.swift, EventRequests.swift) - the
 ///    rule is structural, not a convention someone has to remember to
-///    keep, pinned by EventRequestsTests' encoded-body test.
+///    keep, pinned by
+///    `EventLoggerTests.testEncodedEventBodyCarriesNoReceiptFieldValues`.
 ///
 /// 4. **Nothing without the person's yes** (2026-12-01, App Review
 ///    Guideline 5.1.1(ii)). `isRecordingAllowed` is false until the server

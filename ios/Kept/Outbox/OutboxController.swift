@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// The saving side of capture (spec §7.4): CaptureFlowModel hands each
@@ -34,33 +33,6 @@ protocol OutboxEnqueuing: AnyObject {
         confirmation: ConfirmedReceiptFields?,
         partial: PendingReceiptFields?
     ) async throws
-}
-
-extension OutboxEnqueuing {
-    /// The pre-2026-09-01 shapes, kept so the call sites and tests holding
-    /// one photographed page with nothing half-typed stay as short as they
-    /// were.
-    func enqueue(
-        imageData: Data,
-        parsed: ParsedReceipt,
-        confirmation: ConfirmedReceiptFields?
-    ) async throws {
-        try await enqueue(imageData: imageData, parsed: parsed, confirmation: confirmation, partial: nil)
-    }
-
-    func enqueue(
-        imageData: Data,
-        parsed: ParsedReceipt,
-        confirmation: ConfirmedReceiptFields?,
-        partial: PendingReceiptFields?
-    ) async throws {
-        try await enqueue(
-            document: .photo(imageData),
-            parsed: parsed,
-            confirmation: confirmation,
-            partial: partial
-        )
-    }
 }
 
 /// The offline outbox (spec §7.4): owns the durable queue of captured
@@ -292,7 +264,7 @@ final class OutboxController: ObservableObject {
             userId: userId,
             sequence: sequence,
             capturedAt: now(),
-            sha256: Self.sha256Hex(document.data),
+            sha256: document.data.sha256Hex,
             progress: progress,
             ocrAttempts: 0,
             confirmation: confirmation,
@@ -774,7 +746,7 @@ final class OutboxController: ObservableObject {
             _ = try await api.addReceiptImage(
                 receiptId: receiptId,
                 objectKey: target.objectKey,
-                sha256: Self.sha256Hex(page)
+                sha256: page.sha256Hex
             )
         } catch let apiError as APIError where apiError.isDuplicateImage {
             // These exact bytes are already attached to one of this user's
@@ -1130,14 +1102,6 @@ final class OutboxController: ObservableObject {
         }
         entries = visible
         otherAccountCount = foreign
-    }
-
-    // MARK: - Hashing
-
-    private static func sha256Hex(_ data: Data) -> String {
-        SHA256.hash(data: data)
-            .map { String(format: "%02x", $0) }
-            .joined()
     }
 }
 

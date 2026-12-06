@@ -97,8 +97,9 @@ struct ReceiptImageLoadFailureLabel: View {
 ///    specifically; the floor made "out" impossible by construction.
 ///
 /// the owner's recommendation is taken as written: this is backed by a real
-/// `UIScrollView` via `UIViewRepresentable` (see ZoomableImageView.swift)
-/// rather than another SwiftUI-`ScrollView`-plus-`scaleEffect` attempt.
+/// `UIScrollView` via `UIViewRepresentable` (see `ZoomableImageView`,
+/// further down this file) rather than another
+/// SwiftUI-`ScrollView`-plus-`scaleEffect` attempt.
 /// `UIScrollView` computes `minimumZoomScale`/`maximumZoomScale` against
 /// its own bounds explicitly - the fit is a value this code sets, not one
 /// that emerges from how a proposal happens to flow through a stack of
@@ -117,12 +118,6 @@ struct ZoomableImageSheet: View {
     /// none today, but this view should not require one - simply logs
     /// nothing.
     var onZoomed: (() -> Void)? = nil
-
-    /// The single-page shape every pre-2026-09-01 call site uses,
-    /// unchanged for them.
-    init(source: ReceiptImageSource, initialPage: Int = 0, onZoomed: (() -> Void)? = nil) {
-        self.init(sources: [source], initialPage: initialPage, onZoomed: onZoomed)
-    }
 
     init(sources: [ReceiptImageSource], initialPage: Int = 0, onZoomed: (() -> Void)? = nil) {
         self.sources = sources

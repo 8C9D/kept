@@ -34,9 +34,10 @@ enum ReceiptFormat {
     /// The confirm screen's date picker needs a Date; these two are the
     /// only place the yyyy-mm-dd string and Date meet, both pinned to UTC.
     /// ⚠ The round trip only holds if the DatePicker between them is ALSO
-    /// pinned - via `pickerEnvironment` below - otherwise a Toronto
-    /// evening renders March 20 as March 19 and "fixing" it saves the 21st
-    /// (wave-4 reviewer pass, the wave's highest finding).
+    /// pinned - via `View.receiptDatePickerPin()` in ReceiptDatePicker.swift -
+    /// otherwise a Toronto evening renders March 20 as March 19 and
+    /// "fixing" it saves the 21st (wave-4 reviewer pass, the wave's highest
+    /// finding).
     static func pickerDate(fromIso isoDate: String) -> Date? {
         isoDateParser.date(from: isoDate)
     }

@@ -200,7 +200,7 @@ final class ExportViewModel: ObservableObject {
             do {
                 try await Task.sleep(for: pollInterval)
             } catch {
-                return // Cancelled - a new track() or the view going away.
+                return // Cancelled - a new beginTracking(_:) or the view going away.
             }
             guard activeJob?.id == id else { return }
             await refresh(id: id)
@@ -244,8 +244,9 @@ final class ExportViewModel: ObservableObject {
     }
 
     /// Stops polling and discards the tracked job, without starting or
-    /// resuming anything - the view's "never mind" path off the active
-    /// job, back to just the starters and history.
+    /// resuming anything, leaving just the starters and history. Used by
+    /// tests only (ExportViewModelTests): no view calls it today, so the
+    /// screen has no "never mind" path off the active job.
     func stopTracking() {
         pollTask?.cancel()
         pollTask = nil

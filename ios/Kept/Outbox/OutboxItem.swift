@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One captured receipt waiting to reach the server (spec §7.4). The item
@@ -207,6 +208,20 @@ struct OutboxDocument: Equatable, Sendable {
             ocrSource: .vision,
             additionalPages: additionalPages
         )
+    }
+}
+
+extension Data {
+    /// Lowercase hex SHA-256 of these bytes - the `sha256` an uploaded
+    /// image is recorded under (`OutboxItem.sha256`, the create's `image`
+    /// key, and the add/replace-a-page body), and what the server's
+    /// duplicate-image index keys on. One definition shared by the outbox
+    /// (OutboxController) and the detail screen's page upload
+    /// (ReceiptImageUploadModel), so the two can never hash differently.
+    var sha256Hex: String {
+        SHA256.hash(data: self)
+            .map { String(format: "%02x", $0) }
+            .joined()
     }
 }
 
