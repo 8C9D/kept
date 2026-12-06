@@ -56,6 +56,33 @@ enum ReceiptFormat {
         LocalGregorianCalendar.isoDay(of: date, deviceCalendar: deviceCalendar)
     }
 
+    /// Today as a pinned picker's Date: the person's own local calendar
+    /// day (the `calendarDate(of:)` rule above), carried as the UTC
+    /// midnight `pickerDate(fromIso:)` gives that day - the "start from
+    /// today" a date picker offers when a bound is first set.
+    ///
+    /// ⚠ Not `pickerDate(fromIso: isoDate(fromPicker: Date()))`, which the
+    /// date-range sheet and the export screen both used to do.
+    /// `isoDate(fromPicker:)` reads its Date in UTC, which is right for a
+    /// Date that came out of a pinned picker and wrong for `Date()`, the
+    /// current instant: in Toronto after about 19:00 that is already
+    /// tomorrow in UTC, and east of Greenwich in the early morning it is
+    /// still yesterday. The day has to be read in the device's zone first
+    /// and only then moved into the picker's UTC frame.
+    ///
+    /// `now` and `deviceCalendar` are parameters so a test can pin the
+    /// instant and the zone; the app passes neither.
+    static func todayPickerDate(now: Date = Date(), deviceCalendar: Calendar = .current) -> Date {
+        let today = calendarDate(of: now, deviceCalendar: deviceCalendar)
+        guard let date = pickerDate(fromIso: today) else {
+            // `calendarDate(of:)` only ever builds a valid yyyy-mm-dd, so
+            // this cannot fail; treat the impossible as impossible rather
+            // than defaulting to an instant that would show the wrong day.
+            preconditionFailure("Could not parse today's local date \(today)")
+        }
+        return date
+    }
+
     /// The capture instant as the API's ISO 8601 timestamp.
     static func timestamp(of date: Date) -> String {
         date.formatted(.iso8601)

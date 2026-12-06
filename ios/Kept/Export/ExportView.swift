@@ -212,9 +212,7 @@ struct ExportView: View {
             .receiptDatePickerPin()
         } else {
             Button("Set the \(title.lowercased()) date") {
-                date.wrappedValue = ReceiptFormat.pickerDate(
-                    fromIso: ReceiptFormat.isoDate(fromPicker: Date())
-                ) ?? Date()
+                date.wrappedValue = ReceiptFormat.todayPickerDate()
             }
         }
     }

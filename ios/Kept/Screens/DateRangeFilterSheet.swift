@@ -121,12 +121,10 @@ struct DateRangeFilterSheet: View {
                 }
             } else {
                 Button(setLabel) {
-                    // Today, in the same UTC frame the bound is stored in -
-                    // a starting point to spin from, not a guess at what
-                    // the person wants.
-                    date.wrappedValue = ReceiptFormat.pickerDate(
-                        fromIso: ReceiptFormat.isoDate(fromPicker: Date())
-                    ) ?? Date()
+                    // Today - the person's own local day, in the same UTC
+                    // frame the bound is stored in - a starting point to
+                    // spin from, not a guess at what the person wants.
+                    date.wrappedValue = ReceiptFormat.todayPickerDate()
                 }
             }
         }

@@ -55,6 +55,53 @@ final class ReceiptFormatTests: XCTestCase {
         XCTAssertEqual(ReceiptFormat.purchaseDate("not-a-date", locale: enUS), "not-a-date")
     }
 
+    // MARK: - Today as a picker date
+
+    // The "start from today" default the date-range sheet and the export
+    // screen hand their pinned pickers. Every case injects the instant and
+    // the zone, so none of them depends on when or where the suite runs,
+    // and each asserts through `isoDate(fromPicker:)` - the day the pinned
+    // picker shows and the day the app would send.
+
+    func testTodayIsTheLocalDayInATorontoEvening() throws {
+        // 20:00 in Toronto on December 4 is already 01:00 on the 5th in
+        // UTC; reading today in UTC defaulted the pickers to tomorrow.
+        let today = ReceiptFormat.todayPickerDate(
+            now: try instant("2026-12-05T01:00:00Z"),
+            deviceCalendar: try deviceCalendar(in: "America/Toronto")
+        )
+        XCTAssertEqual(ReceiptFormat.isoDate(fromPicker: today), "2026-12-04")
+    }
+
+    func testTodayInUtcIsTheUtcDay() throws {
+        let today = ReceiptFormat.todayPickerDate(
+            now: try instant("2026-12-05T01:00:00Z"),
+            deviceCalendar: try deviceCalendar(in: "UTC")
+        )
+        XCTAssertEqual(ReceiptFormat.isoDate(fromPicker: today), "2026-12-05")
+    }
+
+    func testTodayIsTheLocalDayEastOfGreenwich() throws {
+        // The mirror image: 05:00 on December 5 in Tokyo is still the 4th
+        // in UTC, so a UTC reading would have defaulted to yesterday.
+        let today = ReceiptFormat.todayPickerDate(
+            now: try instant("2026-12-04T20:00:00Z"),
+            deviceCalendar: try deviceCalendar(in: "Asia/Tokyo")
+        )
+        XCTAssertEqual(ReceiptFormat.isoDate(fromPicker: today), "2026-12-05")
+    }
+
+    private func instant(_ iso8601: String) throws -> Date {
+        try XCTUnwrap(ISO8601DateFormatter().date(from: iso8601))
+    }
+
+    /// A stand-in for `Calendar.current` on a phone in `zone`.
+    private func deviceCalendar(in zone: String) throws -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+        return calendar
+    }
+
     // MARK: - API-syntax timestamps (moved from CaptureFlowModel in wave 5)
 
     func testCalendarDateUsesLocalDayInApiOrder() {
