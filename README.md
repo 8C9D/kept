@@ -216,7 +216,7 @@ npm run dev:session-token     # a session token for the dev clients
 ```sh
 open ios/Kept.xcodeproj
 xcodebuild test -project ios/Kept.xcodeproj -scheme Kept \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
   -only-testing:KeptTests
 ```
 

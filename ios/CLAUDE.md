@@ -8,8 +8,9 @@ The team is not in the repo: copy `Config/Signing.local.xcconfig.example` to `Co
 
 ## Tests
 
-- `xcodebuild test -project Kept.xcodeproj -scheme Kept -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:KeptTests`
-- The same command with `-only-testing:KeptUITests` for the UI tests, which need a booted simulator and take about a minute.
+- `xcodebuild test -project Kept.xcodeproj -scheme Kept -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -only-testing:KeptTests`
+- The same command with `-only-testing:KeptUITests` for the UI tests, which need a booted simulator and take about five minutes.
+- Run them with Xcode 27 or later. Under Xcode 26.3 on macOS 27 the build succeeds and then no test runs: "The test runner hung before establishing connection", against the iOS 26 and iOS 27 simulator runtimes alike (measured 2026-12-06). Where an older Xcode is the selected one, prefix the command with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` rather than changing `xcode-select`, which also decides which Xcode archives a release.
 
 ## Shipping a build to TestFlight
 
