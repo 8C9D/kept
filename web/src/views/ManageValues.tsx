@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { KeptApi } from "../api.js";
+import { errorMessage } from "../api.js";
 import {
   OPTION_LISTS,
   deleteConfirmText,
@@ -84,7 +85,7 @@ export function ManageValuesView({
       // and reorder the rest, and none of that is predictable from here.
       options.reload();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(errorMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -103,7 +104,7 @@ export function ManageValuesView({
       setConfirming(null);
       options.reload();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(errorMessage(caught));
     } finally {
       setBusy(false);
     }

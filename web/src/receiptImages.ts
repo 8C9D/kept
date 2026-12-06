@@ -1,5 +1,6 @@
 import type { KeptApi } from "./api.js";
-import { ApiError } from "./api.js";
+import { ApiError, errorMessage } from "./api.js";
+import type { ReceiptImageWrite } from "./types.js";
 import {
   presignAndPut,
   type UploadCandidate,
@@ -55,24 +56,9 @@ export async function addReceiptPage(
   receiptId: string,
   file: UploadCandidate,
 ): Promise<ReceiptImageOutcome> {
-  // The whole flow shares one try/catch, same as upload.ts's `uploadOne`:
-  // `presignAndPut` itself can throw (a rejected `fetch`, not just a
-  // non-ok response), not only return `ok: false`, and that has to land
-  // on the same "failed" outcome the API call's own failure does, rather
-  // than escaping as an unhandled rejection this screen never explains.
-  try {
-    const step = await presignAndPut(api, file);
-    if (!step.ok) {
-      return step.outcome;
-    }
-    await api.addReceiptImage(receiptId, {
-      objectKey: step.objectKey,
-      sha256: step.sha256,
-    });
-    return { state: "ok" };
-  } catch (error) {
-    return writeFailure(error);
-  }
+  return putThenAttach(api, file, (image) =>
+    api.addReceiptImage(receiptId, image),
+  );
 }
 
 /**
@@ -87,15 +73,32 @@ export async function replaceReceiptPage(
   page: number,
   file: UploadCandidate,
 ): Promise<ReceiptImageOutcome> {
+  return putThenAttach(api, file, (image) =>
+    api.replaceReceiptImage(receiptId, page, image),
+  );
+}
+
+/**
+ * The flow both writers above share, differing only in `attach` - the one
+ * API call that names the bytes once they have landed.
+ *
+ * The whole flow shares one try/catch, same as upload.ts's `uploadOne`:
+ * `presignAndPut` itself can throw (a rejected `fetch`, not just a non-ok
+ * response), not only return `ok: false`, and that has to land on the same
+ * "failed" outcome the API call's own failure does, rather than escaping as
+ * an unhandled rejection this screen never explains.
+ */
+async function putThenAttach(
+  api: KeptApi,
+  file: UploadCandidate,
+  attach: (image: ReceiptImageWrite) => Promise<unknown>,
+): Promise<ReceiptImageOutcome> {
   try {
     const step = await presignAndPut(api, file);
     if (!step.ok) {
       return step.outcome;
     }
-    await api.replaceReceiptImage(receiptId, page, {
-      objectKey: step.objectKey,
-      sha256: step.sha256,
-    });
+    await attach({ objectKey: step.objectKey, sha256: step.sha256 });
     return { state: "ok" };
   } catch (error) {
     return writeFailure(error);
@@ -108,7 +111,7 @@ function writeFailure(error: unknown): ReceiptImageOutcome {
   }
   return {
     state: "failed",
-    detail: error instanceof Error ? error.message : String(error),
+    detail: errorMessage(error),
   };
 }
 

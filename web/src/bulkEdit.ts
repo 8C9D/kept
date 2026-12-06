@@ -1,3 +1,4 @@
+import { errorMessage } from "./api.js";
 import { normalizedFreeText } from "./freeText.js";
 import { unionReviewedFields, withheldAmountFields } from "./suggestions.js";
 import {
@@ -123,7 +124,7 @@ export async function runBatch(
       } catch (caught) {
         failed.push({
           id,
-          reason: caught instanceof Error ? caught.message : String(caught),
+          reason: errorMessage(caught),
         });
       }
     }

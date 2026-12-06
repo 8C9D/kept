@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeptApi } from "../api.js";
+import { errorMessage } from "../api.js";
 import { findNextPending } from "../confirmQueue.js";
 import { logEvent } from "../events.js";
 import type { ReceiptOptionsHandle } from "../options.js";
+import { sortedByPage } from "../receiptImages.js";
 import type { ReceiptDetail } from "../types.js";
 import { useGuardedAction } from "../useGuardedAction.js";
 import { ReceiptImage } from "./ReceiptDetail.js";
@@ -99,7 +101,7 @@ export function ConfirmQueue({
         // confirmed a second time. The empty state below offers a retry.
         setCurrent(null);
         setDraft(null);
-        setError(caught instanceof Error ? caught.message : String(caught));
+        setError(errorMessage(caught));
       }
     },
     [api],
@@ -131,7 +133,7 @@ export function ConfirmQueue({
       logFieldEditTelemetry(current, editsRef.current, clientAppliedRef.current);
       await loadNext(skippedIds);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(errorMessage(caught));
     }
   }
 
@@ -175,7 +177,7 @@ export function ConfirmQueue({
       setSkippedIds(skip);
       await loadNext(skip);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(errorMessage(caught));
     }
   }
 
@@ -236,7 +238,7 @@ export function ConfirmQueue({
           {current.images.length === 0 ? (
             <p className="muted no-image">No image behind this receipt.</p>
           ) : (
-            current.images.map((image) => (
+            sortedByPage(current.images).map((image) => (
               <ReceiptImage key={image.page} url={image.downloadUrl} />
             ))
           )}

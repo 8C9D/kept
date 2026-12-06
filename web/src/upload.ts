@@ -1,5 +1,5 @@
 import type { KeptApi } from "./api.js";
-import { ApiError } from "./api.js";
+import { ApiError, errorMessage } from "./api.js";
 import type { PdfExtractedText } from "./pdfText.js";
 
 /**
@@ -29,6 +29,14 @@ const CONTENT_TYPES: Record<string, UploadContentType> = {
 };
 
 /**
+ * The file pickers' `accept` attribute (UploadView.tsx, and ReceiptDetail.tsx's
+ * add-a-page and replace-a-page controls), derived from `CONTENT_TYPES` so a
+ * picker cannot offer a type `supportedContentType` refuses, or hide one it
+ * takes.
+ */
+export const UPLOAD_ACCEPT = Object.keys(CONTENT_TYPES).join(",");
+
+/**
  * What the browser knows about a file, separated from File so the state
  * machine below is testable without DOM objects.
  */
@@ -36,6 +44,14 @@ export interface UploadCandidate {
   name: string;
   type: string;
   bytes: () => Promise<ArrayBuffer>;
+}
+
+/** File -> UploadCandidate, the one place a DOM `File` meets the upload
+ * path: UploadView.tsx hands the result to `uploadOne`, ReceiptDetail.tsx to
+ * receiptImages.ts's add/replace functions, and everything past here stays
+ * testable without a DOM. */
+export function toCandidate(file: File): UploadCandidate {
+  return { name: file.name, type: file.type, bytes: () => file.arrayBuffer() };
 }
 
 /**
@@ -219,7 +235,7 @@ async function readPdfText(
     return {
       outcome: {
         state: "unreadable",
-        detail: error instanceof Error ? error.message : String(error),
+        detail: errorMessage(error),
       },
       text: null,
     };
@@ -292,7 +308,7 @@ export async function uploadOne(
     }
     return {
       state: "failed",
-      detail: error instanceof Error ? error.message : String(error),
+      detail: errorMessage(error),
     };
   }
 }

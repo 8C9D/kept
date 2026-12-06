@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeptApi } from "../api.js";
+import { errorMessage } from "../api.js";
 import { logEvent } from "../events.js";
 import type { ReceiptOptionsHandle } from "../options.js";
 import {
@@ -13,7 +14,7 @@ import type {
   ReceiptDetail,
   ReceiptImage as ReceiptImageT,
 } from "../types.js";
-import type { UploadCandidate } from "../upload.js";
+import { UPLOAD_ACCEPT, toCandidate } from "../upload.js";
 import { useGuardedAction } from "../useGuardedAction.js";
 import {
   DraftError,
@@ -112,7 +113,7 @@ export function ReceiptDetailView({
         }
       } catch (caught) {
         if (!cancelled) {
-          setError(caught instanceof Error ? caught.message : String(caught));
+          setError(errorMessage(caught));
         }
       }
     })();
@@ -211,7 +212,7 @@ export function ReceiptDetailView({
       clientAppliedRef.current = new Set();
       reviewedRef.current = new Set();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(errorMessage(caught));
     }
   }
 
@@ -225,7 +226,7 @@ export function ReceiptDetailView({
       onChanged();
       onBack();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(errorMessage(caught));
     }
   }
 
@@ -252,7 +253,7 @@ export function ReceiptDetailView({
       logEvent({ action: "receipt_edited", receiptId });
       onChanged();
     } catch (caught) {
-      setImageError(caught instanceof Error ? caught.message : String(caught));
+      setImageError(errorMessage(caught));
     } finally {
       setImageBusy(null);
     }
@@ -442,7 +443,7 @@ function DetailPageImage({
         <input
           ref={input}
           type="file"
-          accept="image/jpeg,image/png,application/pdf"
+          accept={UPLOAD_ACCEPT}
           hidden
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -484,7 +485,7 @@ function AddPagePicker({
       <input
         ref={input}
         type="file"
-        accept="image/jpeg,image/png,application/pdf"
+        accept={UPLOAD_ACCEPT}
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
@@ -496,11 +497,4 @@ function AddPagePicker({
       />
     </p>
   );
-}
-
-/** File -> UploadCandidate, same shape UploadView.tsx hands `uploadOne` -
- * separated from DOM so receiptImages.ts's add/replace functions stay
- * testable without one. */
-function toCandidate(file: File): UploadCandidate {
-  return { name: file.name, type: file.type, bytes: () => file.arrayBuffer() };
 }

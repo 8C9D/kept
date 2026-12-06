@@ -507,7 +507,7 @@ export type EventClient = (typeof EVENT_CLIENTS)[number];
  * properties key - the privacy rule this whole feature turns on
  * (domain/userEvents.ts: "NOTHING here ever carries a field VALUE") is a
  * structural guarantee of this interface having no such field, not a
- * convention this client has to remember to keep; src/events.test.ts pins
+ * convention this client has to remember to keep; tests/events.test.ts pins
  * it with a runtime assertion over what actually gets sent, not just this
  * type.
  */

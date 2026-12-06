@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeptApi } from "./api.js";
+import { errorMessage } from "./api.js";
 import { LatestRequest } from "./requests.js";
 import type { ReceiptOptions } from "./types.js";
 
@@ -112,7 +113,7 @@ export function useReceiptOptions(api: KeptApi | null): ReceiptOptionsHandle {
       if (requests.current.isLatest(ticket)) {
         setLoadState({
           state: "failed",
-          detail: caught instanceof Error ? caught.message : String(caught),
+          detail: errorMessage(caught),
         });
       }
     }

@@ -585,7 +585,7 @@ button.link.status-pending:hover, button.link.status-confirmed:hover { text-deco
 .field-grid label.suggested.total-field { background: var(--warning-bg); border-color: var(--warning-line); }
 .field-grid label.suggested.total-field input.money { background: none; }
 
-/* Proposal #1's derive-amount offer (ReceiptForm.tsx's `AmountDeriveNote`):
+/* Proposal #1's derive-amount offer (ReceiptForm.tsx's `AmountOfferNote`):
    the same `.warning` amber band every other inline note on this form uses
    (never a separate, softer treatment), with its "Fill" button tinted to
    match rather than reading as an unrelated green link sitting on amber. */

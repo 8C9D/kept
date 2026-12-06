@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeptApi } from "../api.js";
-import { ApiError, type ExportRequest } from "../api.js";
+import { ApiError, errorMessage, type ExportRequest } from "../api.js";
 import { logEvent } from "../events.js";
 import {
   isLiveExport,
@@ -142,7 +142,7 @@ export function ExportView({ api }: { api: KeptApi }) {
       setJobs(loaded);
       return loaded;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(errorMessage(caught));
       return [];
     }
   }, [api]);
@@ -153,7 +153,7 @@ export function ExportView({ api }: { api: KeptApi }) {
       setProfile(await api.me());
     } catch (caught) {
       setProfile(null);
-      setProfileError(caught instanceof Error ? caught.message : String(caught));
+      setProfileError(errorMessage(caught));
     }
   }, [api]);
 
@@ -194,7 +194,7 @@ export function ExportView({ api }: { api: KeptApi }) {
           failures += 1;
           if (pollGivesUp(caught, failures)) {
             setActiveJobId(null);
-            setError(caught instanceof Error ? caught.message : String(caught));
+            setError(errorMessage(caught));
           } else {
             schedule();
           }
@@ -258,7 +258,7 @@ export function ExportView({ api }: { api: KeptApi }) {
         return;
       }
       logEvent({ action: "export_failed" });
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(errorMessage(caught));
     }
   }
 
@@ -286,7 +286,7 @@ export function ExportView({ api }: { api: KeptApi }) {
       startDownload(fresh.downloadUrl);
       logEvent({ action: "export_downloaded" });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(errorMessage(caught));
     } finally {
       setDownloadingId(null);
     }

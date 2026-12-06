@@ -153,11 +153,11 @@ export function App() {
     [token, onUnauthorized],
   );
 
-  // One fetch of the reusable category and payment values per signed-in
-  // session, held here because three screens offer them and none of them
-  // owns the session. Unconditional, above the sign-in return: it clears
-  // itself when `api` goes null, so one person's values never outlive
-  // their session.
+  // One fetch of the reusable vendor, category and payment values per
+  // signed-in session, held here because three screens offer them and none
+  // of them owns the session. Unconditional, above the sign-in return: it
+  // clears itself when `api` goes null, so one person's values never
+  // outlive their session.
   const options = useReceiptOptions(api);
   // The privacy choices (2026-12-01), one fetch per session, held here for
   // the same reason as the options: the dialog, the upload gate, the Privacy

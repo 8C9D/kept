@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeptApi } from "../api.js";
+import { errorMessage } from "../api.js";
 import { duplicateLookupParams, lookupPossibleDuplicates } from "../duplicates.js";
 import { logEvent } from "../events.js";
 import { freeTextWrite } from "../freeText.js";
@@ -303,7 +304,7 @@ function assignMoney(
     next = parseMoneyInput(draft);
   } catch (caught) {
     throw new DraftError(
-      `${label}: ${caught instanceof Error ? caught.message : String(caught)}`,
+      `${label}: ${errorMessage(caught)}`,
     );
   }
   if (next !== current) {
@@ -533,23 +534,15 @@ function tryParseMoney(input: string): number | null | typeof INVALID_MONEY {
  * were not captured - so the two components come back as named fields
  * instead of one lumped one, and a tipped restaurant receipt
  * (subtotal + HST + tip = total) reconciles again instead of warning.
+ *
+ * Both silences are read from `parseAmounts` and `componentSum` below rather
+ * than restated here: `componentSum` is null for an unparseable box or a
+ * blank subtotal, and `parseAmounts` supplies the total.
  */
 export function arithmeticMismatch(draft: ReceiptDraft): boolean {
-  const subtotal = tryParseMoney(draft.subtotal);
-  const total = tryParseMoney(draft.total);
-  if (subtotal === INVALID_MONEY || total === INVALID_MONEY) {
-    return false;
-  }
-  if (subtotal === null || total === null) {
-    return false;
-  }
-  const hst = tryParseMoney(draft.hst);
-  const tip = tryParseMoney(draft.tip);
-  const otherFees = tryParseMoney(draft.otherFees);
-  if (hst === INVALID_MONEY || tip === INVALID_MONEY || otherFees === INVALID_MONEY) {
-    return false;
-  }
-  return subtotal + (hst ?? 0) + (tip ?? 0) + (otherFees ?? 0) !== total;
+  const total = parseAmounts(draft)?.total ?? null;
+  const sum = componentSum(draft);
+  return total !== null && sum !== null && sum !== total;
 }
 
 /**
@@ -560,7 +553,7 @@ export function arithmeticMismatch(draft: ReceiptDraft): boolean {
  * doc comment for the full reasoning; this restates only enough of it to
  * keep the two in step. Exactly like `arithmeticMismatch` above, this is a
  * suggestion generator and nothing more - there is deliberately no path
- * from here to a PATCH. The affordance that renders it (`AmountDeriveNote`
+ * from here to a PATCH. The affordance that renders it (`AmountOfferNote`
  * below) is what proposal #1 names as the risk mitigation: it has to say
  * what it computed, not just offer a bare button, because a person tapping
  * a fill without reading it stores an amount the receipt does not print.
@@ -666,8 +659,8 @@ interface ParsedAmounts {
 }
 
 /** Parses all five money fields at once, or null the instant any one of
- * them is mid-keystroke invalid - the same "an unparseable box silences the
- * check" rule `arithmeticMismatch` follows above, shared here so both
+ * them is mid-keystroke invalid - the "an unparseable box silences the
+ * check" rule, shared here so `arithmeticMismatch` above and both
  * derivation functions read it from one place. */
 function parseAmounts(draft: ReceiptDraft): ParsedAmounts | null {
   const subtotal = tryParseMoney(draft.subtotal);
@@ -1057,8 +1050,8 @@ export function applyComponentEdit(
 /**
  * A one-tap amount offer with its arithmetic stated (2026-09-01). Extends
  * `DerivedAmount` rather than duplicating it, so the same note component
- * renders both and an applied chip lands in exactly the same state an
- * applied fill does.
+ * (`AmountOfferNote`) renders both and an applied chip lands in exactly the
+ * same state an applied fill does.
  */
 export type AmountChipKind = "hst-from-total" | "hst-at-default-rate";
 
@@ -1940,7 +1933,7 @@ export function ReceiptFieldsForm({
   // receipt this tag beside Total is what says which dollars they mean.
   const currency = foreignCurrency(receipt.currency);
 
-  /** Applies a derived-amount fill (the "Fill" button in `AmountDeriveNote`
+  /** Applies a derived-amount fill (the "Fill" button in `AmountOfferNote`
    * below) - never wired to `text()`/`onFieldEdited`/`touched`, because
    * applying the suggestion is not the person editing it: the whole point
    * (proposal #1's own risk mitigation) is that the filled value lands
@@ -2073,8 +2066,9 @@ export function ReceiptFieldsForm({
       {/* Only reachable when `mismatch` above is not: total is blank exactly
           when arithmeticMismatch has nothing to reconcile against, so the
           two never render together (see `derived`'s own comment). */}
-      <AmountDeriveNote
+      <AmountOfferNote
         offer={derived?.field === "total" ? derived : null}
+        label="Fill"
         onApply={applyDerivedAmount}
         disabled={disabled}
       />
@@ -2137,9 +2131,15 @@ export function ReceiptFieldsForm({
           for a combined 13% before confirming.
         </p>
       )}
-      <AmountChipNote chip={hstChip} onApply={applyAmountChip} disabled={disabled} />
-      <AmountDeriveNote
+      <AmountOfferNote
+        offer={hstChip}
+        label="Use this"
+        onApply={applyAmountChip}
+        disabled={disabled}
+      />
+      <AmountOfferNote
         offer={derived?.field === "hst" && hstChip === null ? derived : null}
+        label="Fill"
         onApply={applyDerivedAmount}
         disabled={disabled}
       />
@@ -2153,8 +2153,9 @@ export function ReceiptFieldsForm({
           placeholder="Not found"
         />
       </label>
-      <AmountDeriveNote
+      <AmountOfferNote
         offer={derived?.field === "subtotal" ? derived : null}
+        label="Fill"
         onApply={applyDerivedAmount}
         disabled={disabled}
       />
@@ -2172,16 +2173,20 @@ export function ReceiptFieldsForm({
           mutually exclusive by construction): the single-missing-field fill
           when tip is the one blank amount, the reconciliation fix when all
           five are present but do not add up. */}
-      <AmountDeriveNote
+      <AmountOfferNote
         offer={derived?.field === "tip" ? derived : (reconciliation?.tip ?? null)}
+        label="Fill"
         onApply={applyDerivedAmount}
         disabled={disabled}
       />
-      {/* Proposal #1 widened this field's amber source beyond the OCR merge
-          (see `SuggestibleField`'s comment): no heuristic has ever
-          suggested other fees, but a derived fill or a reconciliation fix
-          can now land here, so it gets the same amber treatment as every
-          other amount field instead of being permanently exempt. */}
+      {/* Proposal #1 gave this field an amber source outside the OCR merge
+          (see `SuggestibleField`'s comment): a derived fill or a
+          reconciliation fix can land here, so it gets the same amber
+          treatment as every other amount field instead of being
+          permanently exempt. Since 2026-09-01 the merge serves
+          `otherFeesCents` as well (the LLM on a `pdf-text` receipt - no
+          heuristic suggests other fees), so `suggestedFields` can tint it
+          too: two independent amber sources, not one. */}
       <label className={amber("otherFees")}>
         Other fees
         <input
@@ -2192,8 +2197,9 @@ export function ReceiptFieldsForm({
           placeholder="Not found"
         />
       </label>
-      <AmountDeriveNote
+      <AmountOfferNote
         offer={derived?.field === "otherFees" ? derived : (reconciliation?.otherFees ?? null)}
+        label="Fill"
         onApply={applyDerivedAmount}
         disabled={disabled}
       />
@@ -2246,21 +2252,32 @@ export function ReceiptFieldsForm({
  * the formula and the computed amount together (the risk mitigation named
  * in the proposal - "the affordance says what it is doing... rather than
  * just appearing"), and filling is a deliberate click via `onApply`, never
- * automatic and never wired to Save. Reused for both of this form's
- * offers - `deriveMissingAmount`'s single missing field and
- * `reconciliationSuggestions`' fix - since both produce the identical
- * `DerivedAmount` shape and both land amber the same way once applied.
- * `.warning` for its background (this is the same amber family as every
- * other unreviewed-suggestion note on this form, §10A.1 - never a separate,
- * softer treatment) with its own class for the "Fill" button's styling.
+ * automatic and never wired to Save. Reused for every amount offer on this
+ * form - `deriveMissingAmount`'s single missing field,
+ * `reconciliationSuggestions`' fix and the amount chip - since all three
+ * produce the `DerivedAmount` shape (`AmountChip` extends it) and all land
+ * amber the same way once applied. `.warning` for its background (this is
+ * the same amber family as every other unreviewed-suggestion note on this
+ * form, §10A.1 - never a separate, softer treatment) with its own class for
+ * the button's styling.
+ *
+ * `label` is the verb on the control: "Fill" for the two derivations, and
+ * "Use this" for an amount chip (2026-09-01), which follows the same
+ * "state the arithmetic, never just a button" rule with a verb that says
+ * what taking it does. One chip at a time by construction
+ * (`hstSuggestionChip` returns at most one) - a row of competing numbers
+ * this form invented would make the person adjudicate between them instead
+ * of reading the receipt.
  */
-function AmountDeriveNote({
+function AmountOfferNote<Offer extends DerivedAmount>({
   offer,
+  label,
   onApply,
   disabled,
 }: {
-  offer: DerivedAmount | null;
-  onApply: (offer: DerivedAmount) => void;
+  offer: Offer | null;
+  label: string;
+  onApply: (offer: Offer) => void;
   disabled: boolean | undefined;
 }) {
   if (offer === null) {
@@ -2275,42 +2292,7 @@ function AmountDeriveNote({
         disabled={disabled}
         onClick={() => onApply(offer)}
       >
-        Fill
-      </button>
-    </p>
-  );
-}
-
-/**
- * An amount chip (2026-09-01): the same amber family and the same
- * "state the arithmetic, never just a button" rule as `AmountDeriveNote`
- * above, with a verb on the control that says what taking it does. One
- * chip at a time by construction (`hstSuggestionChip` returns at most
- * one) - a row of competing numbers this form invented would make the
- * person adjudicate between them instead of reading the receipt.
- */
-function AmountChipNote({
-  chip,
-  onApply,
-  disabled,
-}: {
-  chip: AmountChip | null;
-  onApply: (chip: AmountChip) => void;
-  disabled: boolean | undefined;
-}) {
-  if (chip === null) {
-    return null;
-  }
-  return (
-    <p className="warning derive-note">
-      {chip.formula} = {formatCents(chip.cents)}
-      <button
-        type="button"
-        className="link"
-        disabled={disabled}
-        onClick={() => onApply(chip)}
-      >
-        Use this
+        {label}
       </button>
     </p>
   );

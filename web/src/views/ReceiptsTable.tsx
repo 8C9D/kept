@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeptApi } from "../api.js";
-import { ApiError } from "../api.js";
+import { errorMessage } from "../api.js";
 import {
   EMPTY_SELECTION,
   allLoadedSelected,
@@ -200,7 +200,7 @@ export function ReceiptsTable({
         }
       } catch (caught) {
         if (listRequests.current.isLatest(ticket)) {
-          setError(caught instanceof Error ? caught.message : String(caught));
+          setError(errorMessage(caught));
         }
       } finally {
         if (listRequests.current.isLatest(ticket)) {
@@ -222,7 +222,7 @@ export function ReceiptsTable({
       } catch {
         // Proposal #3's own instruction: a failed aggregate fetch must
         // never break the table sitting below it - degrade to no summary.
-        // Unlike `options.ts`'s "keep the last good lists", the last good
+        // Unlike `options.tsx`'s "keep the last good lists", the last good
         // summary is NOT kept here: it would be a total for a filter that
         // has since changed, which is actively misleading rather than
         // merely missing, and this row has nothing else on screen it could
@@ -305,7 +305,7 @@ export function ReceiptsTable({
       }
     } catch (caught) {
       if (listRequests.current.isLatest(ticket)) {
-        setError(caught instanceof Error ? caught.message : String(caught));
+        setError(errorMessage(caught));
       }
     }
   }
@@ -336,10 +336,7 @@ export function ReceiptsTable({
         logEvent({ action: "receipt_edited", receiptId: row.id });
         return null;
       } catch (caught) {
-        if (caught instanceof ApiError) {
-          return caught.message;
-        }
-        return caught instanceof Error ? caught.message : String(caught);
+        return errorMessage(caught);
       }
     });
   }
@@ -843,7 +840,7 @@ export function describeSummary(summary: ReceiptSummary): string {
     .map(
       ({ currency, totalCents, hstCents }) =>
         // HST is a Canadian tax: a USD receipt with none has no such line.
-        currency !== "CAD" && hstCents === 0
+        currency !== HOME_CURRENCY && hstCents === 0
           ? `${formatMoney(totalCents, currency)} spent`
           : `${formatMoney(totalCents, currency)} spent · ${formatMoney(hstCents, currency)} HST`,
     )
@@ -1072,7 +1069,8 @@ function TextCell({
 }: {
   value: string | null;
   placeholder: string;
-  /** A datalist to offer past values from, where one exists (category). */
+  /** A datalist to offer past values from, where one exists (vendor,
+   * category). */
   list?: string;
   onSave: (value: string | null) => void;
 }) {
@@ -1121,7 +1119,7 @@ function MoneyCell({
         try {
           parsed = parseMoneyInput(draft);
         } catch (caught) {
-          onBadInput(caught instanceof Error ? caught.message : String(caught));
+          onBadInput(errorMessage(caught));
           setDraft(formatCents(value));
           return;
         }

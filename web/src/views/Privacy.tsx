@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { KeptApi } from "../api.js";
+import { errorMessage } from "../api.js";
 import {
   EMPTY_PRIVACY_DRAFT,
   PRIVACY_POLICY_PATH,
@@ -77,7 +78,10 @@ export function usePrivacyChoices(api: KeptApi | null): PrivacyHandle {
       }
     } catch (caught) {
       if (requests.current.isLatest(ticket)) {
-        setHeld({ api, load: { state: "failed", detail: describe(caught) } });
+        setHeld({
+          api,
+          load: { state: "failed", detail: errorMessage(caught) },
+        });
       }
     }
   }, [api]);
@@ -111,10 +115,6 @@ export function usePrivacyChoices(api: KeptApi | null): PrivacyHandle {
 
   const load = api !== null && held.api === api ? held.load : LOADING;
   return { load, reload, save };
-}
-
-function describe(caught: unknown): string {
-  return caught instanceof Error ? caught.message : String(caught);
 }
 
 /**
@@ -246,7 +246,7 @@ export function PrivacyChoicesDialog({
       try {
         await onSave(patch);
       } catch (caught) {
-        setError(describe(caught));
+        setError(errorMessage(caught));
       }
     });
   }
@@ -345,7 +345,7 @@ export function PrivacyView({ privacy }: { privacy: PrivacyHandle }) {
       } catch (caught) {
         setNotice({
           kind: "error",
-          text: `Not saved: ${describe(caught)}`,
+          text: `Not saved: ${errorMessage(caught)}`,
         });
       } finally {
         setPending(null);

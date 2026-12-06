@@ -3,7 +3,9 @@ import type { KeptApi } from "../api.js";
 import type { UploadGate } from "../privacy.js";
 import { LatestRequest } from "../requests.js";
 import {
+  UPLOAD_ACCEPT,
   settleQueuedFile,
+  toCandidate,
   uploadOne,
   type QueuedFile,
   type UploadOutcome,
@@ -85,11 +87,7 @@ export function useUploadQueue(
           if (!session.current.isLatest(ticket)) {
             return;
           }
-          const outcome = await uploadOne(
-            api,
-            { name: file.name, type: file.type, bytes: () => file.arrayBuffer() },
-            new Date(),
-          );
+          const outcome = await uploadOne(api, toCandidate(file), new Date());
           setQueue((q) => settleQueuedFile(q, id, outcome));
           if (outcome.state === "created") {
             onChanged();
@@ -207,7 +205,7 @@ function Dropzone({
         ref={fileInput}
         type="file"
         multiple
-        accept="image/jpeg,image/png,application/pdf"
+        accept={UPLOAD_ACCEPT}
         hidden
         onChange={(e) => {
           onFiles([...(e.target.files ?? [])]);

@@ -40,6 +40,11 @@ export class ApiError extends Error {
   }
 }
 
+/** A caught value as text: an Error's message, else the value stringified. */
+export function errorMessage(caught: unknown): string {
+  return caught instanceof Error ? caught.message : String(caught);
+}
+
 export interface UploadUrlResponse {
   objectKey: string;
   uploadUrl: string;
