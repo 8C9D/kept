@@ -1,8 +1,49 @@
 import XCTest
 @testable import Kept
 
+final class MoneyInputTests: XCTestCase {
+    func testParsesPlainAndDecoratedAmounts() {
+        XCTAssertEqual(MoneyInput.parse("45.20"), .cents(4520))
+        XCTAssertEqual(MoneyInput.parse("45"), .cents(4500))
+        XCTAssertEqual(MoneyInput.parse("45.2"), .cents(4520))
+        XCTAssertEqual(MoneyInput.parse("$1,234.56"), .cents(123456))
+        XCTAssertEqual(MoneyInput.parse(" 0.05 "), .cents(5))
+    }
+
+    func testBlankIsAbsentAndGarbageIsInvalid() {
+        XCTAssertEqual(MoneyInput.parse(""), .empty)
+        XCTAssertEqual(MoneyInput.parse("   "), .empty)
+        XCTAssertEqual(MoneyInput.parse("abc"), .invalid)
+        XCTAssertEqual(MoneyInput.parse("12.345"), .invalid)
+        XCTAssertEqual(MoneyInput.parse("12."), .invalid)
+    }
+
+    func testNegativeAmountsParseBecauseRefundsAreReceipts() {
+        XCTAssertEqual(MoneyInput.parse("-5.00"), .cents(-500))
+        XCTAssertEqual(MoneyInput.parse("-$45.20"), .cents(-4520))
+    }
+
+    func testAmountsTooLargeForCentsAreInvalidNotACrash() {
+        // Int.max dollars fits Int but overflows the cents scale-up; a
+        // trap here would crash the confirm screen mid-queue.
+        // `.outOfRange` since 2026-10-31 rather than `.invalid`: these are
+        // well-formed amounts, and the form now says what is wrong with
+        // them. The property under test is unchanged - no trap.
+        XCTAssertEqual(MoneyInput.parse("9223372036854775807.00"), .outOfRange)
+        XCTAssertEqual(MoneyInput.parse("999999999999999999999"), .outOfRange)
+    }
+
+    func testRoundTripsWithFieldText() {
+        XCTAssertEqual(MoneyInput.text(fromCents: 4520), "45.20")
+        XCTAssertEqual(MoneyInput.text(fromCents: 5), "0.05")
+        XCTAssertEqual(MoneyInput.parse(MoneyInput.text(fromCents: 123456)), .cents(123456))
+        // A refund prefill must not block its own confirmation.
+        XCTAssertEqual(MoneyInput.parse(MoneyInput.text(fromCents: -4520)), .cents(-4520))
+    }
+}
+
 /// The two things 2026-10-31 added to what a money box accepts, and the
-/// line it had to keep. `ConfirmReceiptModelTests` holds the older rules.
+/// line it had to keep. `MoneyInputTests` above holds the older rules.
 final class MoneyInputSeparatorAndBoundTests: XCTestCase {
     // MARK: - A comma as the decimal separator
 
@@ -88,56 +129,5 @@ final class MoneyInputSeparatorAndBoundTests: XCTestCase {
             }
             XCTAssertEqual(MoneyInput.parse(MoneyInput.togglingSign(of: text)), .cents(-positive), text)
         }
-    }
-}
-
-/// `DocumentScannerView` itself cannot run here (the simulator has no
-/// camera), so the rule that keeps a scan's good pages is tested alone.
-final class ScannedPagesTests: XCTestCase {
-    func testOneBadPageKeepsTheOthers() {
-        let result = ScannedPages.encode(pageCount: 3) { index in
-            index == 1 ? nil : Data([UInt8(index)])
-        }
-
-        XCTAssertEqual(result.pages, [Data([0]), Data([2])], "in scan order, none lost")
-        XCTAssertEqual(result.failedPageNumbers, [2])
-        XCTAssertEqual(result.failureNote, "Page 2 of 3 could not be saved. Scan it again.")
-    }
-
-    func testAnEntirelyGoodScanSaysNothing() {
-        let result = ScannedPages.encode(pageCount: 2) { _ in Data([1]) }
-        XCTAssertEqual(result.pages.count, 2)
-        XCTAssertNil(result.failureNote)
-    }
-
-    func testSeveralBadPagesAreNamed() {
-        let result = ScannedPages.encode(pageCount: 4) { index in
-            index == 0 ? Data([1]) : nil
-        }
-        XCTAssertEqual(result.failureNote, "Pages 2, 3, 4 of 4 could not be saved. Scan them again.")
-    }
-
-    func testEveryPageFailingStillStatesIt() {
-        let result = ScannedPages.encode(pageCount: 1) { _ in nil }
-        XCTAssertTrue(result.pages.isEmpty)
-        XCTAssertEqual(result.failureNote, "Page 1 of 1 could not be saved. Scan it again.")
-    }
-
-    /// Each page is released before the next is decoded. The object below
-    /// is autoreleased inside the encode, so if it survives the pool it
-    /// would still be alive when the next page starts.
-    func testEachPageIsDrainedBeforeTheNext() {
-        weak var previous: NSObject?
-        var liveAtNextPage: [Bool] = []
-
-        _ = ScannedPages.encode(pageCount: 3) { _ in
-            liveAtNextPage.append(previous != nil)
-            let image = NSObject()
-            previous = image
-            _ = Unmanaged.passUnretained(image).retain().autorelease()
-            return Data([1])
-        }
-
-        XCTAssertEqual(liveAtNextPage, [false, false, false])
     }
 }

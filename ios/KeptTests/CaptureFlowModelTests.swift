@@ -874,3 +874,54 @@ final class CaptureFlowSecondOpinionTests: XCTestCase {
         XCTAssertEqual(confirm.vendorText, "Jimmy The Greek")
     }
 }
+
+/// `DocumentScannerView` itself cannot run here (the simulator has no
+/// camera), so the rule that keeps a scan's good pages is tested alone.
+final class ScannedPagesTests: XCTestCase {
+    func testOneBadPageKeepsTheOthers() {
+        let result = ScannedPages.encode(pageCount: 3) { index in
+            index == 1 ? nil : Data([UInt8(index)])
+        }
+
+        XCTAssertEqual(result.pages, [Data([0]), Data([2])], "in scan order, none lost")
+        XCTAssertEqual(result.failedPageNumbers, [2])
+        XCTAssertEqual(result.failureNote, "Page 2 of 3 could not be saved. Scan it again.")
+    }
+
+    func testAnEntirelyGoodScanSaysNothing() {
+        let result = ScannedPages.encode(pageCount: 2) { _ in Data([1]) }
+        XCTAssertEqual(result.pages.count, 2)
+        XCTAssertNil(result.failureNote)
+    }
+
+    func testSeveralBadPagesAreNamed() {
+        let result = ScannedPages.encode(pageCount: 4) { index in
+            index == 0 ? Data([1]) : nil
+        }
+        XCTAssertEqual(result.failureNote, "Pages 2, 3, 4 of 4 could not be saved. Scan them again.")
+    }
+
+    func testEveryPageFailingStillStatesIt() {
+        let result = ScannedPages.encode(pageCount: 1) { _ in nil }
+        XCTAssertTrue(result.pages.isEmpty)
+        XCTAssertEqual(result.failureNote, "Page 1 of 1 could not be saved. Scan it again.")
+    }
+
+    /// Each page is released before the next is decoded. The object below
+    /// is autoreleased inside the encode, so if it survives the pool it
+    /// would still be alive when the next page starts.
+    func testEachPageIsDrainedBeforeTheNext() {
+        weak var previous: NSObject?
+        var liveAtNextPage: [Bool] = []
+
+        _ = ScannedPages.encode(pageCount: 3) { _ in
+            liveAtNextPage.append(previous != nil)
+            let image = NSObject()
+            previous = image
+            _ = Unmanaged.passUnretained(image).retain().autorelease()
+            return Data([1])
+        }
+
+        XCTAssertEqual(liveAtNextPage, [false, false, false])
+    }
+}

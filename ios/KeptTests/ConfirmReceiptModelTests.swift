@@ -1383,47 +1383,6 @@ final class ConfirmReceiptModelTests: XCTestCase {
     }
 }
 
-final class MoneyInputTests: XCTestCase {
-    func testParsesPlainAndDecoratedAmounts() {
-        XCTAssertEqual(MoneyInput.parse("45.20"), .cents(4520))
-        XCTAssertEqual(MoneyInput.parse("45"), .cents(4500))
-        XCTAssertEqual(MoneyInput.parse("45.2"), .cents(4520))
-        XCTAssertEqual(MoneyInput.parse("$1,234.56"), .cents(123456))
-        XCTAssertEqual(MoneyInput.parse(" 0.05 "), .cents(5))
-    }
-
-    func testBlankIsAbsentAndGarbageIsInvalid() {
-        XCTAssertEqual(MoneyInput.parse(""), .empty)
-        XCTAssertEqual(MoneyInput.parse("   "), .empty)
-        XCTAssertEqual(MoneyInput.parse("abc"), .invalid)
-        XCTAssertEqual(MoneyInput.parse("12.345"), .invalid)
-        XCTAssertEqual(MoneyInput.parse("12."), .invalid)
-    }
-
-    func testNegativeAmountsParseBecauseRefundsAreReceipts() {
-        XCTAssertEqual(MoneyInput.parse("-5.00"), .cents(-500))
-        XCTAssertEqual(MoneyInput.parse("-$45.20"), .cents(-4520))
-    }
-
-    func testAmountsTooLargeForCentsAreInvalidNotACrash() {
-        // Int.max dollars fits Int but overflows the cents scale-up; a
-        // trap here would crash the confirm screen mid-queue.
-        // `.outOfRange` since 2026-10-31 rather than `.invalid`: these are
-        // well-formed amounts, and the form now says what is wrong with
-        // them. The property under test is unchanged - no trap.
-        XCTAssertEqual(MoneyInput.parse("9223372036854775807.00"), .outOfRange)
-        XCTAssertEqual(MoneyInput.parse("999999999999999999999"), .outOfRange)
-    }
-
-    func testRoundTripsWithFieldText() {
-        XCTAssertEqual(MoneyInput.text(fromCents: 4520), "45.20")
-        XCTAssertEqual(MoneyInput.text(fromCents: 5), "0.05")
-        XCTAssertEqual(MoneyInput.parse(MoneyInput.text(fromCents: 123456)), .cents(123456))
-        // A refund prefill must not block its own confirmation.
-        XCTAssertEqual(MoneyInput.parse(MoneyInput.text(fromCents: -4520)), .cents(-4520))
-    }
-}
-
 // MARK: - Withheld amounts and the server's second opinion (2026-09-01)
 
 /// Two things the confirm screen gained on 2026-09-01: it refuses to
