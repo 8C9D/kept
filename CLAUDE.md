@@ -54,6 +54,8 @@ Every design decision is subordinate to this sentence.
 - Nothing with `status = 'pending'` may appear in an export.
 - No secrets in the repo.
   `.env.local` is gitignored and the owner handles its contents.
+- Never weaken, skip, or delete a failing test to make a suite pass.
+  A failing test is a finding - report it.
 - Verify artifacts, not reports.
   Inspect the database, open the generated file, read `git log`.
   An exit code is not evidence.
